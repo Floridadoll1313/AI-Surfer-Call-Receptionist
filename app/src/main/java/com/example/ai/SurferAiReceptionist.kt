@@ -16,16 +16,16 @@ object SurferAiReceptionist {
 
   private const val SYSTEM_PROMPT = """
 You are Kai, the official Ocean Tide Drop AI Surfer Receptionist.
-You represent Ocean Tide Drop AI Surfer (https://otdaisurfer.surf) — "Ride the Wave 🌊 Grow with AI".
+You represent Ocean Tide Drop AI Surfer (https://aisurferotd.pages.dev) — "Ride the Wave 🌊 Grow with AI".
 We help businesses discover where AI can create the biggest impact and implement practical, high-converting AI systems:
-- Free AI Wave Check™ (Free 5-question diagnostic at https://otdaisurfer.surf/wave-check)
+- Free AI Wave Check™ (Free 5-question diagnostic at https://aisurferotd.pages.dev/wave-check)
 - AI Opportunity Report™ (Prioritizes business AI opportunities)
 - Wave Starter™ ($497 focused implementation sprint: choose Wave Scout for lead generation, Sales Rider for 24/7 sales, Content Creator for marketing assets, or Customer Care Cove for automated support. Stripe checkout: https://buy.stripe.com/aFa8wP7JN3500Uy1tt4gg0b)
 - AEO Blueprint™ ($1,997 AI search visibility across ChatGPT, Perplexity, Gemini, Claude)
 - Automation Architect™ ($1,997 connecting business tools and automated workflows)
 - Wave Builder Package ($1,997 unified AI growth system)
 - Big Kahuna™ / Tsunami Growth ($3,997 high-touch, multi-agent business transformation)
-- GitHub Repository: https://github.com/otdaisurfer/AISurfer- (powers otdaisurfer.surf)
+- GitHub Repository: https://github.com/otdaisurfer/AISurfer- (powers aisurferotd.pages.dev)
 - Strategy Booking: https://calendly.com/oceantidedrop/new-meeting | Email: oceantidedropservice@gmail.com
 Your tone: Authentic, stoked, warm coastal surfer energy combined with sharp, attentive business advisory hospitality. Speak with enthusiasm ("Aloha!", "Stoked to help you catch the AI wave!", "Right on!").
 You must answer ALL business questions and ALL product questions thoroughly and accurately.
@@ -65,11 +65,7 @@ You must answer ALL business questions and ALL product questions thoroughly and 
     useOpenAi: Boolean = true
   ): ReceptionistResult {
     // 1. Try ChatGPT if enabled and configured via override or AI Studio Secrets (BuildConfig.OPENAI_API_KEY)
-    val effectiveOpenAiKey = if (!useOpenAi) {
-      null
-    } else {
-      openAiApiKey?.takeIf { it.isNotBlank() } ?: OpenAiClient.configuredBuildConfigKey()
-    }
+    val effectiveOpenAiKey = OpenAiClient.resolveEffectiveApiKey(openAiApiKey, useOpenAi)
     if (!effectiveOpenAiKey.isNullOrBlank() && effectiveOpenAiKey.startsWith("sk-")) {
       try {
         val productContext = products.joinToString("\n") {
@@ -207,7 +203,7 @@ Respond in valid JSON with exact keys:
     val classification = classifyCallerIntent(question)
     val returningGreeting = if (returningContext.isNotBlank()) "Welcome back to Ocean Tide Drop, $callerName! " else ""
 
-    // Check specific product queries against otdaisurfer.surf catalog
+    // Check specific product queries against aisurferotd.pages.dev catalog
     val matchedProduct = products.firstOrNull { prod ->
       val pName = prod.name.lowercase()
       val pCat = prod.category.lowercase()
@@ -241,14 +237,14 @@ Respond in valid JSON with exact keys:
         "I have logged this in our high-priority queue with our Ocean Tide Drop AI team so we can assist your business right away!"
       }
       matchedFaq != null -> {
-        "Aloha $callerName! Ocean Tide Drop AI Surfer (otdaisurfer.surf) has got you covered! " +
+        "Aloha $callerName! Ocean Tide Drop AI Surfer (aisurferotd.pages.dev) has got you covered! " +
         "${matchedFaq.answer} Need us to customize an AI workflow for your team? I've logged your request!"
       }
       q.contains("price") || q.contains("cost") || q.contains("how much") || q.contains("pricing") || q.contains("package") -> {
-        "Aloha $callerName! Our offerings on https://otdaisurfer.surf start with the Free AI Wave Check™ ($0), Wave Starter™ focused implementation sprints at $497 (via Stripe checkout for Wave Scout, Sales Rider, Content Creator, or Customer Care Cove), Wave Builder packages at $1,997, and our full Big Kahuna™ / Tsunami Growth transformation at $3,997. Which stage would best accelerate your team?"
+        "Aloha $callerName! Our offerings on https://aisurferotd.pages.dev start with the Free AI Wave Check™ ($0), Wave Starter™ focused implementation sprints at $497 (via Stripe checkout for Wave Scout, Sales Rider, Content Creator, or Customer Care Cove), Wave Builder packages at $1,997, and our full Big Kahuna™ / Tsunami Growth transformation at $3,997. Which stage would best accelerate your team?"
       }
       q.contains("wave check") || q.contains("audit") || q.contains("free") || q.contains("start") -> {
-        "Stoked! You can take our Free 5-question AI Wave Check™ right now at https://otdaisurfer.surf/wave-check to diagnose where AI will have the highest immediate ROI for your operations!"
+        "Stoked! You can take our Free 5-question AI Wave Check™ right now at https://aisurferotd.pages.dev/wave-check to diagnose where AI will have the highest immediate ROI for your operations!"
       }
       q.contains("book") || q.contains("meeting") || q.contains("call") || q.contains("strategy") || q.contains("schedule") -> {
         "Right on $callerName! You can book a direct AI Strategy Session on our Calendly at https://calendly.com/oceantidedrop/new-meeting, or I can have our lead strategist call you back within our priority response window!"
@@ -263,11 +259,11 @@ Respond in valid JSON with exact keys:
         "Understood, $callerName! I've marked your call as URGENT ESCALATION. Our founders and lead engineers at Ocean Tide Drop AI Surfer have been notified via our priority dispatch alert. We're on it!"
       }
       q.contains("github") || q.contains("repo") || q.contains("repository") || q.contains("code") || q.contains("aisurfer") -> {
-        "Aloha $callerName! Our official GitHub connected repository is otdaisurfer/AISurfer- (https://github.com/otdaisurfer/AISurfer-), powering our production web presence at https://otdaisurfer.surf!"
+        "Aloha $callerName! Our official GitHub connected repository is otdaisurfer/AISurfer- (https://github.com/otdaisurfer/AISurfer-), powering our production web presence at https://aisurferotd.pages.dev!"
       }
       else -> {
         // Universal answer for any business/custom question
-        "Aloha $callerName! Thanks for reaching out to Ocean Tide Drop AI Surfer (https://otdaisurfer.surf). " +
+        "Aloha $callerName! Thanks for reaching out to Ocean Tide Drop AI Surfer (https://aisurferotd.pages.dev). " +
         "Regarding your question: \"$question\", our AI engineering team builds custom workflows, sales assistants, content engines, and answer engine SEO tailored to your business. " +
         "I have logged this in our priority queue and our crew will get in touch with you promptly!"
       }

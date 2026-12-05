@@ -40,7 +40,8 @@ import kotlin.math.sin
 fun OceanWaveHeader(
   title: String,
   subtitle: String,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  compact: Boolean = false
 ) {
   val colors = OceanTheme.colors
   val infiniteTransition = rememberInfiniteTransition(label = "wave_anim")
@@ -57,7 +58,7 @@ fun OceanWaveHeader(
   Box(
     modifier = modifier
       .fillMaxWidth()
-      .height(130.dp)
+      .height(if (compact) 82.dp else 130.dp)
       .background(
         Brush.verticalGradient(
           colors = listOf(colors.abyss, colors.deepBlue, colors.card)
@@ -68,7 +69,7 @@ fun OceanWaveHeader(
     Canvas(
       modifier = Modifier
         .fillMaxWidth()
-        .height(70.dp)
+        .height(if (compact) 36.dp else 70.dp)
         .align(Alignment.BottomCenter)
     ) {
       val width = size.width

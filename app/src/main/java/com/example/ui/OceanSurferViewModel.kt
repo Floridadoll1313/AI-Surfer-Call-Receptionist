@@ -16,6 +16,10 @@ import com.example.ai.InstrumentTextUiState
 import com.example.ai.PitchBriefUiState
 import com.example.ai.ReceptionistResult
 import com.example.ai.SurferAiReceptionist
+import com.example.answering.AnsweringMachineConfig
+import com.example.answering.AnsweringMachineMode
+import com.example.answering.AnsweringMachineStore
+import com.example.answering.GreetingPreset
 import com.example.auth.GoogleAccountUiState
 import com.example.auth.GoogleSignInManager
 import com.example.auth.PhoneVerificationManager
@@ -32,6 +36,10 @@ import com.example.integrations.ChatGptConfig
 import com.example.integrations.EscalationAlertChannel
 import com.example.integrations.EscalationTriggerConfig
 import com.example.integrations.GitHubWebsiteConfig
+import com.example.integrations.HubSpotClient
+import com.example.integrations.HubSpotConfig
+import com.example.integrations.HubSpotConnectionState
+import com.example.integrations.HubSpotSyncStore
 import com.example.integrations.IntegrationPrefsStore
 import com.example.integrations.SupabaseCallSyncWorker
 import com.example.integrations.SupabaseClient
@@ -40,8 +48,23 @@ import com.example.integrations.SupabaseConnectionState
 import com.example.integrations.SupabaseWaveAuditLeadDto
 import com.example.integrations.TeamSetupCodec
 import com.example.integrations.WaveAuditLead
+import com.example.notifications.CallNotificationPolicy
+import com.example.notifications.CallNotificationSettings
+import com.example.recordings.AttachedCallRecording
+import com.example.recordings.CallRecordingStore
+import com.example.scheduling.CallSchedulerManager
+import com.example.scheduling.ScheduledCall
+import com.example.scheduling.ScheduledCallStatus
+import com.example.scheduling.ScheduledCallsStore
+import com.example.security.BiometricAuthManager
+import com.example.security.BiometricHardwareStatus
+import com.example.security.BiometricRelockPolicy
+import com.example.security.BiometricSecuritySettings
+import com.example.tags.ContactTagsStore
 import com.example.telephony.CallEscalationManager
 import com.example.ui.components.CallDateFilter
+import com.example.ui.components.CallPriorityFilter
+import com.example.ui.components.CallPriorityTag
 import com.example.ui.components.CallStatusFilter
 import com.example.ui.theme.OceanPalette
 import com.example.voice.VoiceReceptionistController
@@ -121,6 +144,15 @@ class OceanSurferViewModel(
   private val _selectedPhoneLineFilter = MutableStateFlow(BusinessLineId.ALL)
   val selectedPhoneLineFilter: StateFlow<BusinessLineId> = _selectedPhoneLineFilter.asStateFlow()
 
+  private val _selectedPriorityFilter = MutableStateFlow(CallPriorityFilter.ALL)
+  val selectedPriorityFilter: StateFlow<CallPriorityFilter> = _selectedPriorityFilter.asStateFlow()
+
+  private val _sortByPriority = MutableStateFlow(false)
+  val sortByPriority: StateFlow<Boolean> = _sortByPriority.asStateFlow()
+
+  private val _notificationSettings = MutableStateFlow(IntegrationPrefsStore.loadNotificationSettings(appContext))
+  val notificationSettings: StateFlow<CallNotificationSettings> = _notificationSettings.asStateFlow()
+
   private val _supabaseConnectionState = MutableStateFlow<SupabaseConnectionState>(SupabaseConnectionState.Idle)
   val supabaseConnectionState: StateFlow<SupabaseConnectionState> = _supabaseConnectionState.asStateFlow()
 
@@ -171,6 +203,54 @@ class OceanSurferViewModel(
     GoogleSignInManager.toUiState(GoogleSignInManager.currentUser(appContext))
   )
   val googleAccountState: StateFlow<GoogleAccountUiState> = _googleAccountState.asStateFlow()
+
+  private val _scheduledCalls = MutableStateFlow(ScheduledCallsStore.loadAll(appContext))
+  val scheduledCalls: StateFlow<List<ScheduledCall>> = _scheduledCalls.asStateFlow()
+
+  private val _contactTagsByKey = MutableStateFlow(ContactTagsStore.loadAll(appContext))
+  val contactTagsByKey: StateFlow<Map<String, List<String>>> = _contactTagsByKey.asStateFlow()
+
+  private val _selectedContactTagFilter = MutableStateFlow<String?>(null)
+  val selectedContactTagFilter: StateFlow<String?> = _selectedContactTagFilter.asStateFlow()
+
+  private val _attachedRecordings = MutableStateFlow(CallRecordingStore.loadAll(appContext))
+  val attachedRecordings: StateFlow<Map<Long, AttachedCallRecording>> = _attachedRecordings.asStateFlow()
+
+  private val _hubSpotConfig = MutableStateFlow(IntegrationPrefsStore.loadHubSpotConfig(appContext))
+  val hubSpotConfig: StateFlow<HubSpotConfig> = _hubSpotConfig.asStateFlow()
+
+  private val _hubSpotConnectionState = MutableStateFlow<HubSpotConnectionState>(HubSpotConnectionState.Idle)
+  val hubSpotConnectionState: StateFlow<HubSpotConnectionState> = _hubSpotConnectionState.asStateFlow()
+
+  private val _hubSpotSyncedCallIds = MutableStateFlow(HubSpotSyncStore.loadSyncedCallIds(appContext))
+  val hubSpotSyncedCallIds: StateFlow<Set<Long>> = _hubSpotSyncedCallIds.asStateFlow()
+
+  private val _sendingHubSpotCallIds = MutableStateFlow<Set<Long>>(emptySet())
+  val sendingHubSpotCallIds: StateFlow<Set<Long>> = _sendingHubSpotCallIds.asStateFlow()
+
+  private val _answeringMachineConfig = MutableStateFlow(AnsweringMachineStore.loadConfig(appContext))
+  val answeringMachineConfig: StateFlow<AnsweringMachineConfig> = _answeringMachineConfig.asStateFlow()
+
+  private var biometricStatusOverriddenForTest = false
+  private val _biometricSettings = MutableStateFlow(IntegrationPrefsStore.loadBiometricSecuritySettings(appContext))
+  val biometricSettings: StateFlow<BiometricSecuritySettings> = _biometricSettings.asStateFlow()
+
+  private val _biometricHardwareStatus = MutableStateFlow(
+    BiometricAuthManager.checkAvailability(appContext, _biometricSettings.value.allowDeviceCredential)
+  )
+  val biometricHardwareStatus: StateFlow<BiometricHardwareStatus> = _biometricHardwareStatus.asStateFlow()
+
+  private val _isBiometricSessionUnlocked = MutableStateFlow(false)
+  val isBiometricSessionUnlocked: StateFlow<Boolean> = _isBiometricSessionUnlocked.asStateFlow()
+
+  private val _biometricLastUnlockedAtMillis = MutableStateFlow(0L)
+  val biometricLastUnlockedAtMillis: StateFlow<Long> = _biometricLastUnlockedAtMillis.asStateFlow()
+
+  private val _biometricAuthError = MutableStateFlow<String?>(null)
+  val biometricAuthError: StateFlow<String?> = _biometricAuthError.asStateFlow()
+
+  private val _launchUnlockDismissedForSession = MutableStateFlow(false)
+  val launchUnlockDismissedForSession: StateFlow<Boolean> = _launchUnlockDismissedForSession.asStateFlow()
 
   init {
     viewModelScope.launch {
@@ -315,12 +395,376 @@ class OceanSurferViewModel(
     _selectedPhoneLineFilter.value = line
   }
 
+  fun setPriorityFilter(filter: CallPriorityFilter) {
+    _selectedPriorityFilter.value = filter
+  }
+
+  fun setSortByPriority(enabled: Boolean) {
+    _sortByPriority.value = enabled
+  }
+
+  fun setContactTagFilter(tag: String?) {
+    _selectedContactTagFilter.value = tag?.trim()?.takeIf { it.isNotEmpty() }
+  }
+
+  fun addContactTagForCall(call: CallEntity, rawTag: String) {
+    val clean = ContactTagsStore.sanitizeTag(rawTag)
+    if (clean.isBlank()) return
+    val updated = ContactTagsStore.addTag(_contactTagsByKey.value, call, clean)
+    _contactTagsByKey.value = updated
+    ContactTagsStore.saveAll(appContext, updated)
+    _snackbarMessage.value = "Tagged ${call.callerName} as \"$clean\"."
+  }
+
+  fun removeContactTagForCall(call: CallEntity, tag: String) {
+    val updated = ContactTagsStore.removeTag(_contactTagsByKey.value, call, tag)
+    _contactTagsByKey.value = updated
+    ContactTagsStore.saveAll(appContext, updated)
+    if (_selectedContactTagFilter.value.equals(tag, ignoreCase = true)) {
+      val stillUsed = ContactTagsStore.allDistinctTags(updated).any { it.equals(tag, ignoreCase = true) }
+      if (!stillUsed) {
+        _selectedContactTagFilter.value = null
+      }
+    }
+    _snackbarMessage.value = "Removed tag \"$tag\" from ${call.callerName}."
+  }
+
+  fun attachCallRecording(callId: Long, uriString: String, displayName: String) {
+    val updated = CallRecordingStore.attach(appContext, callId, uriString, displayName)
+    _attachedRecordings.value = updated
+    _snackbarMessage.value = "Attached call recording \"$displayName\"."
+  }
+
+  fun clearCallRecording(callId: Long) {
+    val updated = CallRecordingStore.remove(appContext, callId)
+    _attachedRecordings.value = updated
+    _snackbarMessage.value = "Removed call recording attachment."
+  }
+
+  // --- Answering Machine & Voicemail Box ---
+
+  fun setAnsweringMachineEnabled(enabled: Boolean) {
+    val updated = _answeringMachineConfig.value.copy(isEnabled = enabled)
+    _answeringMachineConfig.value = updated
+    AnsweringMachineStore.saveConfig(appContext, updated)
+    _snackbarMessage.value = if (enabled) {
+      "Answering Machine armed (${updated.ringCountBeforeAnswer} rings)."
+    } else {
+      "Answering Machine paused."
+    }
+  }
+
+  fun updateAnsweringMachineConfig(
+    mode: AnsweringMachineMode = _answeringMachineConfig.value.mode,
+    ringCountBeforeAnswer: Int = _answeringMachineConfig.value.ringCountBeforeAnswer,
+    activePreset: GreetingPreset = _answeringMachineConfig.value.activePreset,
+    customGreetingScript: String = _answeringMachineConfig.value.customGreetingScript,
+    maxMessageSeconds: Int = _answeringMachineConfig.value.maxMessageSeconds,
+    playBeepTone: Boolean = _answeringMachineConfig.value.playBeepTone,
+    autoTranscribeWithAi: Boolean = _answeringMachineConfig.value.autoTranscribeWithAi
+  ) {
+    val updated = _answeringMachineConfig.value.copy(
+      mode = mode,
+      ringCountBeforeAnswer = ringCountBeforeAnswer.coerceIn(2, 8),
+      activePreset = activePreset,
+      customGreetingScript = customGreetingScript.trim().ifBlank { activePreset.script.ifBlank { GreetingPreset.SURFER_WELCOME.script } },
+      maxMessageSeconds = maxMessageSeconds.coerceIn(30, 180),
+      playBeepTone = playBeepTone,
+      autoTranscribeWithAi = autoTranscribeWithAi
+    )
+    _answeringMachineConfig.value = updated
+    AnsweringMachineStore.saveConfig(appContext, updated)
+    _snackbarMessage.value = "Answering Machine settings saved."
+  }
+
+  fun selectAnsweringMachinePreset(preset: GreetingPreset) {
+    val current = _answeringMachineConfig.value
+    val nextScript = if (preset == GreetingPreset.CUSTOM) {
+      current.customGreetingScript
+    } else {
+      preset.script
+    }
+    val updated = current.copy(
+      activePreset = preset,
+      customGreetingScript = nextScript
+    )
+    _answeringMachineConfig.value = updated
+    AnsweringMachineStore.saveConfig(appContext, updated)
+  }
+
+  fun setCustomGreetingAudio(uriString: String, displayName: String) {
+    val updated = _answeringMachineConfig.value.copy(
+      customGreetingAudioUri = uriString.trim(),
+      customGreetingAudioName = displayName.trim().ifBlank { "greeting_audio.m4a" }
+    )
+    _answeringMachineConfig.value = updated
+    AnsweringMachineStore.saveConfig(appContext, updated)
+    _snackbarMessage.value = "Answering Machine greeting audio saved (${updated.customGreetingAudioName})."
+  }
+
+  fun clearCustomGreetingAudio() {
+    val updated = _answeringMachineConfig.value.copy(
+      customGreetingAudioUri = "",
+      customGreetingAudioName = ""
+    )
+    _answeringMachineConfig.value = updated
+    AnsweringMachineStore.saveConfig(appContext, updated)
+    _snackbarMessage.value = "Switched back to spoken script greeting."
+  }
+
+  fun saveRecordedVoicemail(
+    callerName: String,
+    callerNumber: String,
+    spokenNotes: String,
+    audioUriString: String?,
+    audioDisplayName: String,
+    durationSeconds: Int
+  ) {
+    viewModelScope.launch {
+      val cleanName = callerName.trim().ifBlank { "Voicemail Caller" }
+      val cleanNumber = callerNumber.trim().ifBlank { "Unknown Number" }
+      val cleanNotes = spokenNotes.trim().ifBlank {
+        if (!audioUriString.isNullOrBlank()) {
+          "Audio voicemail recorded (${durationSeconds}s) — tap Play Audio to listen."
+        } else {
+          "Voicemail message left on Ocean Tide Drop Answering Machine."
+        }
+      }
+      val amCfg = _answeringMachineConfig.value
+      val phonesCfg = _businessPhonesConfig.value
+      val lineId = phonesCfg.activeDeviceLine.id
+      val lineLabel = phonesCfg.displayLabelFor(lineId)
+
+      val aiResult = if (amCfg.autoTranscribeWithAi) {
+        SurferAiReceptionist.respondToCall(
+          callerName = cleanName,
+          callerNumber = cleanNumber,
+          callerQuestion = cleanNotes,
+          products = products.value,
+          faqs = faqs.value,
+          config = _chatGptConfig.value
+        )
+      } else {
+        ReceptionistResult(
+          responseText = "Voicemail recorded on $lineLabel. Review audio or transcript to follow up.",
+          summary = "Voicemail from $cleanName (${durationSeconds}s) | Sentiment: Pending Review",
+          urgency = "MEDIUM",
+          topic = "VOICEMAIL",
+          requiresImmediateEscalation = false
+        )
+      }
+
+      val escCfg = _escalationTriggerConfig.value
+      val shouldEscalate = aiResult.requiresImmediateEscalation ||
+        (escCfg.escalateOnHighUrgency && aiResult.urgency == "HIGH")
+      val now = System.currentTimeMillis()
+      val alertMins = if (shouldEscalate) 3 else 10
+
+      val entity = CallEntity(
+        callerNumber = cleanNumber,
+        callerName = cleanName,
+        timestamp = now,
+        durationSeconds = durationSeconds.coerceAtLeast(1),
+        status = if (shouldEscalate) "ESCALATED" else "PENDING_REVIEW",
+        urgency = aiResult.urgency,
+        topic = "VOICEMAIL",
+        summary = "Voicemail (${durationSeconds}s) • ${aiResult.summary}",
+        transcription = "[Answering Machine Voicemail • $lineLabel]\nGreeting: ${amCfg.activePreset.label}\nMessage: $cleanNotes\n[Line: $lineId]",
+        customerQuestion = cleanNotes,
+        aiResponse = aiResult.responseText,
+        escalationAlertMinutes = alertMins,
+        escalationDeadline = now + alertMins * 60_000L,
+        isEscalated = shouldEscalate,
+        escalatedAt = if (shouldEscalate) now else 0L,
+        escalationNotes = if (shouldEscalate) aiResult.escalationReason.ifBlank { "Urgent voicemail flagged by Answering Machine" } else "",
+        supabaseSynced = false,
+        receivingLine = lineId
+      )
+
+      val insertedId = repository.insertCall(entity)
+      val savedCall = entity.copy(id = insertedId)
+
+      if (!audioUriString.isNullOrBlank()) {
+        _attachedRecordings.value = CallRecordingStore.attach(
+          context = appContext,
+          callId = insertedId,
+          uriString = audioUriString,
+          displayName = audioDisplayName
+        )
+      }
+
+      val supaCfg = _supabaseConfig.value
+      if (supaCfg.autoSyncCalls) {
+        val syncRes = SupabaseClient.syncCallRecord(supaCfg, savedCall)
+        if (syncRes.isSuccess) {
+          repository.markSupabaseSynced(insertedId)
+        } else {
+          SupabaseCallSyncWorker.enqueueImmediateSync(appContext)
+        }
+      }
+
+      val hsCfg = _hubSpotConfig.value
+      if (hsCfg.isEnabled && hsCfg.autoSyncCalls) {
+        val hsRes = HubSpotClient.sendCallToHubSpot(
+          config = hsCfg,
+          call = savedCall,
+          contactTags = ContactTagsStore.tagsForCall(_contactTagsByKey.value, savedCall),
+          phonesConfig = phonesCfg
+        )
+        if (hsRes.success) {
+          _hubSpotSyncedCallIds.value = HubSpotSyncStore.markCallSynced(
+            appContext,
+            insertedId,
+            hsRes.callEngagementId ?: "synced"
+          )
+        }
+      }
+
+      if (shouldEscalate && escCfg.isEnabled) {
+        dispatchAiEscalationAlert(
+          call = savedCall,
+          reason = savedCall.escalationNotes.ifBlank { "Urgent voicemail received on Answering Machine" },
+          isManualEscalation = false
+        )
+      } else {
+        _snackbarMessage.value = "Voicemail from $cleanName saved to Voicemail Box!"
+      }
+    }
+  }
+
   fun clearCallFilters() {
     _callSearchQuery.value = ""
     _selectedDateFilter.value = CallDateFilter.ALL
     _customDateFilterReset()
     _selectedStatusFilter.value = CallStatusFilter.ALL
     _selectedPhoneLineFilter.value = BusinessLineId.ALL
+    _selectedPriorityFilter.value = CallPriorityFilter.ALL
+    _selectedContactTagFilter.value = null
+    _sortByPriority.value = false
+  }
+
+  fun updateNotificationSettings(settings: CallNotificationSettings) {
+    _notificationSettings.value = settings
+    IntegrationPrefsStore.saveNotificationSettings(appContext, settings)
+    _snackbarMessage.value = if (settings.notificationsEnabled) {
+      "Call notification settings saved (${settings.priorityScope.label})."
+    } else {
+      "Call notifications paused."
+    }
+  }
+
+  // --- Biometric Authentication (FaceID / Fingerprint) ---
+
+  fun refreshBiometricHardwareStatus() {
+    if (!biometricStatusOverriddenForTest) {
+      _biometricHardwareStatus.value = BiometricAuthManager.checkAvailability(
+        appContext,
+        _biometricSettings.value.allowDeviceCredential
+      )
+    }
+  }
+
+  fun setBiometricHardwareStatusForTesting(status: BiometricHardwareStatus) {
+    biometricStatusOverriddenForTest = true
+    _biometricHardwareStatus.value = status
+  }
+
+  fun updateBiometricSettings(settings: BiometricSecuritySettings) {
+    _biometricSettings.value = settings
+    IntegrationPrefsStore.saveBiometricSecuritySettings(appContext, settings)
+    refreshBiometricHardwareStatus()
+    _snackbarMessage.value = "Biometric protection updated (${settings.relockPolicy.label})."
+  }
+
+  fun onBiometricUnlockSucceeded(nowMillis: Long = System.currentTimeMillis()) {
+    _isBiometricSessionUnlocked.value = true
+    _biometricLastUnlockedAtMillis.value = nowMillis
+    _biometricAuthError.value = null
+    _launchUnlockDismissedForSession.value = false
+  }
+
+  fun onBiometricUnlockFailed(errorMessage: String) {
+    _biometricAuthError.value = errorMessage
+  }
+
+  fun clearBiometricError() {
+    _biometricAuthError.value = null
+  }
+
+  fun dismissLaunchUnlockKeepingSectionsLocked() {
+    _launchUnlockDismissedForSession.value = true
+    _biometricAuthError.value = null
+  }
+
+  fun lockBiometricSession() {
+    _isBiometricSessionUnlocked.value = false
+    _biometricLastUnlockedAtMillis.value = 0L
+    _biometricAuthError.value = null
+    _launchUnlockDismissedForSession.value = false
+    _snackbarMessage.value = "Call logs & AI receptionist settings locked."
+  }
+
+  fun onAppMovedToBackground(nowMillis: Long = System.currentTimeMillis()) {
+    val policy = _biometricSettings.value.relockPolicy
+    val shouldLockImmediately = policy == BiometricRelockPolicy.IMMEDIATE_ON_BACKGROUND
+    val timedOut = BiometricAuthManager.isSessionTimedOut(
+      isSessionUnlocked = _isBiometricSessionUnlocked.value,
+      lastUnlockedAtMillis = _biometricLastUnlockedAtMillis.value,
+      relockPolicy = policy,
+      nowMillis = nowMillis
+    )
+    if (shouldLockImmediately || timedOut) {
+      _isBiometricSessionUnlocked.value = false
+      _biometricLastUnlockedAtMillis.value = 0L
+      _launchUnlockDismissedForSession.value = false
+    }
+  }
+
+  fun evaluateBiometricTimeoutIfNeeded(nowMillis: Long = System.currentTimeMillis()) {
+    if (BiometricAuthManager.isSessionTimedOut(
+        isSessionUnlocked = _isBiometricSessionUnlocked.value,
+        lastUnlockedAtMillis = _biometricLastUnlockedAtMillis.value,
+        relockPolicy = _biometricSettings.value.relockPolicy,
+        nowMillis = nowMillis
+      )
+    ) {
+      _isBiometricSessionUnlocked.value = false
+      _biometricLastUnlockedAtMillis.value = 0L
+      _launchUnlockDismissedForSession.value = false
+    }
+  }
+
+  fun shouldShowUnlockReceptionistOnLaunch(nowMillis: Long = System.currentTimeMillis()): Boolean {
+    return BiometricAuthManager.shouldShowLaunchUnlockScreen(
+      isSessionUnlocked = _isBiometricSessionUnlocked.value,
+      lastUnlockedAtMillis = _biometricLastUnlockedAtMillis.value,
+      settings = _biometricSettings.value,
+      hardwareStatus = _biometricHardwareStatus.value,
+      dismissedForSession = _launchUnlockDismissedForSession.value,
+      nowMillis = nowMillis
+    )
+  }
+
+  fun isCallLogsLocked(nowMillis: Long = System.currentTimeMillis()): Boolean {
+    return BiometricAuthManager.shouldRequireUnlock(
+      isSectionProtected = _biometricSettings.value.lockCallLogs,
+      isSessionUnlocked = _isBiometricSessionUnlocked.value,
+      lastUnlockedAtMillis = _biometricLastUnlockedAtMillis.value,
+      settings = _biometricSettings.value,
+      hardwareStatus = _biometricHardwareStatus.value,
+      nowMillis = nowMillis
+    )
+  }
+
+  fun isAiSettingsLocked(nowMillis: Long = System.currentTimeMillis()): Boolean {
+    return BiometricAuthManager.shouldRequireUnlock(
+      isSectionProtected = _biometricSettings.value.lockAiSettings,
+      isSessionUnlocked = _isBiometricSessionUnlocked.value,
+      lastUnlockedAtMillis = _biometricLastUnlockedAtMillis.value,
+      settings = _biometricSettings.value,
+      hardwareStatus = _biometricHardwareStatus.value,
+      nowMillis = nowMillis
+    )
   }
 
   private fun _customDateFilterReset() {
@@ -619,7 +1063,8 @@ class OceanSurferViewModel(
     if (newlyArrived.isEmpty()) return
     val phonesCfg = _businessPhonesConfig.value
     val escCfg = _escalationTriggerConfig.value
-    if (!phonesCfg.crossPhoneAlertsEnabled || !escCfg.isEnabled) return
+    val notifSettings = _notificationSettings.value
+    if (!notifSettings.notificationsEnabled || !phonesCfg.crossPhoneAlertsEnabled || !escCfg.isEnabled) return
     if (escCfg.alertChannel == EscalationAlertChannel.EMAIL) return
 
     for (call in newlyArrived) {
@@ -628,6 +1073,7 @@ class OceanSurferViewModel(
       val isFromOtherPhone = call.receivingLine != phonesCfg.activeDeviceLine.id
       if (isFromOtherPhone || call.isEscalated || call.status == "ESCALATED") {
         IntegrationPrefsStore.markRemoteCallNotified(appContext, notifyKey)
+        if (!CallNotificationPolicy.shouldNotify(call, notifSettings, isManualEscalation = false)) continue
         val lineLabel = phonesCfg.displayLabelFor(call.receivingLine)
         CallEscalationManager.triggerEscalationAlert(
           context = appContext,
@@ -637,7 +1083,8 @@ class OceanSurferViewModel(
           } else {
             call.escalationNotes.ifBlank { "Real escalated call on $lineLabel" }
           },
-          targetEmail = escCfg.targetEmail
+          targetEmail = escCfg.targetEmail,
+          isManualEscalation = false
         )
         if (_activeCallAlert.value == null && (call.isEscalated || call.status == "ESCALATED" || isFromOtherPhone)) {
           _activeCallAlert.value = call
@@ -718,10 +1165,21 @@ class OceanSurferViewModel(
     }
   }
 
+  fun updateCallPriorityTag(callId: Long, tag: CallPriorityTag) {
+    viewModelScope.launch {
+      repository.updateCallPriority(callId, tag.id)
+      if (_supabaseConfig.value.autoSyncCalls) {
+        SupabaseCallSyncWorker.enqueueImmediateSync(appContext)
+      }
+      _snackbarMessage.value = "Priority tag updated to ${tag.label}."
+    }
+  }
+
   private suspend fun dispatchAiEscalationAlert(
     call: CallEntity,
     reason: String,
-    overrideChannel: EscalationAlertChannel? = null
+    overrideChannel: EscalationAlertChannel? = null,
+    isManualEscalation: Boolean = false
   ) {
     val cfg = _escalationTriggerConfig.value
     val channel = overrideChannel ?: cfg.alertChannel
@@ -734,7 +1192,8 @@ class OceanSurferViewModel(
       reason = reason,
       targetEmail = cfg.targetEmail,
       sendNotification = sendNotification,
-      webhookUrl = cfg.webhookUrl
+      webhookUrl = cfg.webhookUrl,
+      isManualEscalation = isManualEscalation
     )
 
     _activeCallAlert.value = escalatedCall
@@ -754,7 +1213,7 @@ class OceanSurferViewModel(
   fun triggerManualEscalation(call: CallEntity) {
     viewModelScope.launch {
       val reason = "Staff escalated call from ${call.callerName} via ${_escalationTriggerConfig.value.alertChannel.label}."
-      dispatchAiEscalationAlert(call, reason)
+      dispatchAiEscalationAlert(call, reason, isManualEscalation = true)
     }
   }
 
@@ -763,7 +1222,7 @@ class OceanSurferViewModel(
       val reason = call.escalationNotes.ifBlank {
         "AI Escalation email alert triggered for ${call.callerName}."
       }
-      dispatchAiEscalationAlert(call, reason, overrideChannel = EscalationAlertChannel.EMAIL)
+      dispatchAiEscalationAlert(call, reason, overrideChannel = EscalationAlertChannel.EMAIL, isManualEscalation = true)
     }
   }
 
@@ -779,6 +1238,64 @@ class OceanSurferViewModel(
       repository.clearAllCalls()
       _snackbarMessage.value = "All call logs cleared."
     }
+  }
+
+  // --- Call Scheduling Actions ---
+
+  fun scheduleCall(
+    callerName: String,
+    callerNumber: String,
+    receivingLine: String,
+    scheduledAtMillis: Long,
+    topic: String,
+    notes: String,
+    sourceCallId: Long? = null
+  ): String? {
+    val validationError = CallSchedulerManager.validateScheduleRequest(
+      callerName = callerName,
+      callerNumber = callerNumber,
+      scheduledAtMillis = scheduledAtMillis
+    )
+    if (validationError != null) return validationError
+
+    val resolvedLine = if (receivingLine.equals(BusinessLineId.PHONE_2.id, ignoreCase = true)) {
+      BusinessLineId.PHONE_2.id
+    } else {
+      BusinessLineId.PHONE_1.id
+    }
+    val item = ScheduledCall(
+      id = java.util.UUID.randomUUID().toString(),
+      callerName = callerName.trim(),
+      callerNumber = callerNumber.trim(),
+      receivingLine = resolvedLine,
+      scheduledAtMillis = scheduledAtMillis,
+      topic = topic.trim().ifBlank { "Callback" },
+      notes = notes.trim(),
+      status = ScheduledCallStatus.UPCOMING,
+      sourceCallId = sourceCallId
+    )
+    _scheduledCalls.value = ScheduledCallsStore.upsert(appContext, item)
+    CallSchedulerManager.scheduleReminder(appContext, item, _businessPhonesConfig.value)
+    _snackbarMessage.value = "Scheduled callback for ${item.callerName}."
+    return null
+  }
+
+  fun markScheduledCallCompleted(scheduleId: String) {
+    _scheduledCalls.value = ScheduledCallsStore.updateStatus(appContext, scheduleId, ScheduledCallStatus.COMPLETED)
+    CallSchedulerManager.cancelReminder(appContext, scheduleId)
+    _snackbarMessage.value = "Callback marked as completed."
+  }
+
+  fun cancelScheduledCall(scheduleId: String) {
+    _scheduledCalls.value = ScheduledCallsStore.updateStatus(appContext, scheduleId, ScheduledCallStatus.CANCELLED)
+    CallSchedulerManager.cancelReminder(appContext, scheduleId)
+    _snackbarMessage.value = "Scheduled callback cancelled."
+  }
+
+  fun deleteScheduledCall(scheduleId: String) {
+    _scheduledCalls.value = ScheduledCallsStore.delete(appContext, scheduleId)
+    CallSchedulerManager.cancelReminder(appContext, scheduleId)
+    _snackbarMessage.value = "Scheduled callback removed."
   }
 
   // --- Integrations: ChatGPT, Supabase, GitHub ---
@@ -828,6 +1345,125 @@ class OceanSurferViewModel(
     _supabaseConfig.value = updated
     IntegrationPrefsStore.saveSupabaseConfig(appContext, updated)
     _snackbarMessage.value = "Supabase connection updated."
+  }
+
+  // --- HubSpot CRM Integration ---
+
+  fun updateHubSpotConfig(
+    accessToken: String = _hubSpotConfig.value.accessToken,
+    isEnabled: Boolean = _hubSpotConfig.value.isEnabled,
+    autoSyncCalls: Boolean = _hubSpotConfig.value.autoSyncCalls
+  ) {
+    val updated = HubSpotConfig(
+      accessToken = HubSpotConfig.sanitizeToken(accessToken),
+      isEnabled = isEnabled,
+      autoSyncCalls = autoSyncCalls
+    )
+    _hubSpotConfig.value = updated
+    IntegrationPrefsStore.saveHubSpotConfig(appContext, updated)
+    _snackbarMessage.value = if (updated.isEnabled) {
+      "HubSpot CRM settings saved."
+    } else {
+      "HubSpot CRM sync paused."
+    }
+  }
+
+  fun clearHubSpotToken() {
+    val updated = _hubSpotConfig.value.copy(accessToken = "", isEnabled = false)
+    _hubSpotConfig.value = updated
+    _hubSpotConnectionState.value = HubSpotConnectionState.Idle
+    IntegrationPrefsStore.saveHubSpotConfig(appContext, updated)
+    _snackbarMessage.value = "HubSpot token cleared."
+  }
+
+  fun testHubSpotConnection() {
+    viewModelScope.launch {
+      _hubSpotConnectionState.value = HubSpotConnectionState.Testing
+      val result = HubSpotClient.testConnection(_hubSpotConfig.value)
+      _hubSpotConnectionState.value = result
+      _snackbarMessage.value = when (result) {
+        is HubSpotConnectionState.Connected -> "HubSpot CRM connected (${result.latencyMs}ms)!"
+        is HubSpotConnectionState.Error -> result.message
+        else -> "HubSpot check finished."
+      }
+    }
+  }
+
+  fun sendCallToHubSpot(call: CallEntity) {
+    if (_sendingHubSpotCallIds.value.contains(call.id)) return
+    viewModelScope.launch {
+      _sendingHubSpotCallIds.value = _sendingHubSpotCallIds.value + call.id
+      try {
+        val tags = ContactTagsStore.tagsForCall(_contactTagsByKey.value, call)
+        val scheduledAt = _scheduledCalls.value
+          .firstOrNull { it.sourceCallId == call.id && it.status == ScheduledCallStatus.UPCOMING }
+          ?.scheduledAtMillis
+        val result = HubSpotClient.sendCallToHubSpot(
+          config = _hubSpotConfig.value,
+          call = call,
+          contactTags = tags,
+          phonesConfig = _businessPhonesConfig.value,
+          scheduledAtMillis = scheduledAt
+        )
+        if (result.success) {
+          _hubSpotSyncedCallIds.value = HubSpotSyncStore.markCallSynced(
+            appContext,
+            call.id,
+            result.callEngagementId ?: "synced"
+          )
+        }
+        _snackbarMessage.value = result.message
+      } finally {
+        _sendingHubSpotCallIds.value = _sendingHubSpotCallIds.value - call.id
+      }
+    }
+  }
+
+  fun syncAllCallsToHubSpot() {
+    viewModelScope.launch {
+      val cfg = _hubSpotConfig.value
+      val all = calls.value
+      if (all.isEmpty()) {
+        _snackbarMessage.value = "No call logs to send to HubSpot."
+        return@launch
+      }
+      val unsynced = all.filter { !_hubSpotSyncedCallIds.value.contains(it.id) }
+      if (unsynced.isEmpty()) {
+        _snackbarMessage.value = "All ${all.size} calls are already synced to HubSpot!"
+        return@launch
+      }
+      var successCount = 0
+      var lastError = ""
+      for (call in unsynced) {
+        _sendingHubSpotCallIds.value = _sendingHubSpotCallIds.value + call.id
+        try {
+          val tags = ContactTagsStore.tagsForCall(_contactTagsByKey.value, call)
+          val res = HubSpotClient.sendCallToHubSpot(
+            config = cfg,
+            call = call,
+            contactTags = tags,
+            phonesConfig = _businessPhonesConfig.value
+          )
+          if (res.success) {
+            successCount++
+            _hubSpotSyncedCallIds.value = HubSpotSyncStore.markCallSynced(
+              appContext,
+              call.id,
+              res.callEngagementId ?: "synced"
+            )
+          } else {
+            lastError = res.message
+          }
+        } finally {
+          _sendingHubSpotCallIds.value = _sendingHubSpotCallIds.value - call.id
+        }
+      }
+      _snackbarMessage.value = if (successCount > 0) {
+        "Synced $successCount/${unsynced.size} calls to HubSpot CRM!"
+      } else {
+        lastError.ifBlank { "HubSpot sync failed. Verify HUBSPOT_ACCESS_TOKEN in Settings." }
+      }
+    }
   }
 
   fun testSupabaseConnection() {
@@ -1052,7 +1688,7 @@ class OceanSurferViewModel(
         summary = "Topic: Client Wave Check Intake | Action Items: Review $recommended fit & email ${dto.contactEmail} | Sentiment: Positive (Qualified Lead)",
         transcription = "Client Portal Wave Check ($activeLineDisplay) for ${dto.businessName}. Bottleneck: $biggestBottleneck\n[Line: $activeLineId]",
         customerQuestion = "Free AI Wave Check™ Bottleneck: $biggestBottleneck",
-        aiResponse = "Recommended Path: $recommended. Strategy link: https://otdaisurfer.surf/wave-check",
+        aiResponse = "Recommended Path: $recommended. Strategy link: https://aisurferotd.pages.dev/wave-check",
         escalationAlertMinutes = 10,
         escalationDeadline = System.currentTimeMillis() + 10 * 60_000L,
         isEscalated = false,
@@ -1066,6 +1702,23 @@ class OceanSurferViewModel(
           repository.markSupabaseSynced(id)
         } else {
           SupabaseCallSyncWorker.enqueueImmediateSync(appContext)
+        }
+      }
+      val hsCfg = _hubSpotConfig.value
+      if (hsCfg.isEnabled && hsCfg.autoSyncCalls) {
+        val hsLeadRes = HubSpotClient.sendLeadToHubSpot(hsCfg, dto)
+        val hsCallRes = HubSpotClient.sendCallToHubSpot(
+          config = hsCfg,
+          call = leadCall.copy(id = id),
+          contactTags = ContactTagsStore.tagsForCall(_contactTagsByKey.value, leadCall),
+          phonesConfig = _businessPhonesConfig.value
+        )
+        if (hsCallRes.success) {
+          _hubSpotSyncedCallIds.value = HubSpotSyncStore.markCallSynced(
+            appContext,
+            id,
+            hsCallRes.callEngagementId ?: hsLeadRes.contactId ?: "synced"
+          )
         }
       }
 
@@ -1084,7 +1737,7 @@ class OceanSurferViewModel(
       )
       delay(1200)
       _gitHubConfig.value = _gitHubConfig.value.copy(
-        lastDeploymentStatus = "Synced with otdaisurfer/AISurfer- (Live on otdaisurfer.surf)"
+        lastDeploymentStatus = "Synced with otdaisurfer/AISurfer- (Live on aisurferotd.pages.dev)"
       )
       _snackbarMessage.value = "Synced with otdaisurfer/AISurfer- repository!"
     }
@@ -1096,7 +1749,7 @@ class OceanSurferViewModel(
       repoName = repo.trim(),
       repoUrl = "https://github.com/${owner.trim()}/${repo.trim()}",
       branch = branch.trim(),
-      lastDeploymentStatus = "Connected: ${owner.trim()}/${repo.trim()} (Live on otdaisurfer.surf)"
+      lastDeploymentStatus = "Connected: ${owner.trim()}/${repo.trim()} (Live on aisurferotd.pages.dev)"
     )
     _snackbarMessage.value = "Updated connected repo to ${owner.trim()}/${repo.trim()}"
   }
@@ -1104,7 +1757,7 @@ class OceanSurferViewModel(
   fun syncProductsFromWebsite() {
     viewModelScope.launch {
       repository.forceSyncOfficialProducts()
-      _snackbarMessage.value = "Synced official Ocean Tide Drop AI Surfer catalog from otdaisurfer.surf!"
+      _snackbarMessage.value = "Synced official Ocean Tide Drop AI Surfer catalog from aisurferotd.pages.dev!"
     }
   }
 
@@ -1115,7 +1768,7 @@ class OceanSurferViewModel(
     desc: String,
     level: String,
     ctaText: String = "Explore on Website",
-    directUrl: String = "https://otdaisurfer.surf",
+    directUrl: String = "https://aisurferotd.pages.dev",
     slug: String = ""
   ) {
     viewModelScope.launch {

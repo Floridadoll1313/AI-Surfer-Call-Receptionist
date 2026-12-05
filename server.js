@@ -73,9 +73,9 @@ const demoCalls = [
     topic: "PRODUCT_INQUIRY",
     customerQuestion: "How does the Free AI Wave Check diagnostic work?",
     aiResponse:
-      "Stoked you asked, Liam! Our Free AI Wave Check™ is a 5-question diagnostic at https://otdaisurfer.surf/wave-check that pinpoints your biggest business AI bottleneck and first practical move.",
+      "Stoked you asked, Liam! Our Free AI Wave Check™ is a 5-question diagnostic at https://aisurferotd.pages.dev/wave-check that pinpoints your biggest business AI bottleneck and first practical move.",
     summary:
-      "Liam Brooks asked about the Free AI Wave Check diagnostic. AI shared otdaisurfer.surf/wave-check.",
+      "Liam Brooks asked about the Free AI Wave Check diagnostic. AI shared aisurferotd.pages.dev/wave-check.",
     transcription:
       "Caller: \"How does the Free AI Wave Check diagnostic work?\"\nKai: \"Stoked you asked, Liam! Our Free AI Wave Check™...\"",
     escalationAlertMinutes: 10,
@@ -101,7 +101,7 @@ let products = [
     popularBadge: "Start Here",
     surfLevel: "Stage: Discover (Free)",
     ctaText: "Start Free Wave Check",
-    directUrl: "https://otdaisurfer.surf/wave-check",
+    directUrl: "https://aisurferotd.pages.dev/wave-check",
     slug: "wave-check"
   },
   {
@@ -140,7 +140,7 @@ let products = [
     popularBadge: "Lead Generation",
     surfLevel: "Stage: Implement (Wave Starter)",
     ctaText: "Ride with Wave Scout",
-    directUrl: "https://otdaisurfer.surf/members/products/wave-scout",
+    directUrl: "https://aisurferotd.pages.dev/members/products/wave-scout",
     slug: "wave-scout"
   },
   {
@@ -153,7 +153,7 @@ let products = [
     popularBadge: "Sales Conversion",
     surfLevel: "Stage: Implement (Wave Starter)",
     ctaText: "Meet Sales Rider",
-    directUrl: "https://otdaisurfer.surf/members/products/sales-rider",
+    directUrl: "https://aisurferotd.pages.dev/members/products/sales-rider",
     slug: "sales-rider"
   },
   {
@@ -166,7 +166,7 @@ let products = [
     popularBadge: "Marketing Engine",
     surfLevel: "Stage: Implement (Wave Starter)",
     ctaText: "Create with Content Creator",
-    directUrl: "https://otdaisurfer.surf/members/products/content-creator",
+    directUrl: "https://aisurferotd.pages.dev/members/products/content-creator",
     slug: "content-creator"
   },
   {
@@ -179,7 +179,7 @@ let products = [
     popularBadge: "Customer Support",
     surfLevel: "Stage: Implement (Wave Starter)",
     ctaText: "Design Support Flow",
-    directUrl: "https://otdaisurfer.surf/members/products/customer-care-cove",
+    directUrl: "https://aisurferotd.pages.dev/members/products/customer-care-cove",
     slug: "customer-care-cove"
   },
   {
@@ -192,7 +192,7 @@ let products = [
     popularBadge: "Answer Engine SEO",
     surfLevel: "Stage: Plan ($497)",
     ctaText: "Build the Blueprint",
-    directUrl: "https://otdaisurfer.surf/members/products/aeo-blueprint",
+    directUrl: "https://aisurferotd.pages.dev/members/products/aeo-blueprint",
     slug: "aeo-blueprint"
   },
   {
@@ -205,7 +205,7 @@ let products = [
     popularBadge: "Ops Automation",
     surfLevel: "Stage: Implement (Wave Builder)",
     ctaText: "Automate the Work",
-    directUrl: "https://otdaisurfer.surf/members/products/automation-architect",
+    directUrl: "https://aisurferotd.pages.dev/members/products/automation-architect",
     slug: "automation-architect"
   },
   {
@@ -242,14 +242,14 @@ let faqs = [
     category: "What We Do",
     question: "What is Ocean Tide Drop AI Surfer and how do you help businesses?",
     answer:
-      "Ocean Tide Drop AI Surfer ('Ride the Wave 🌊 Grow with AI' - https://otdaisurfer.surf) helps businesses identify high-leverage AI opportunities and implements custom AI sales assistants, lead generators, content engines, support agents, answer-engine SEO, and end-to-end automation systems."
+      "Ocean Tide Drop AI Surfer ('Ride the Wave 🌊 Grow with AI' - https://aisurferotd.pages.dev) helps businesses identify high-leverage AI opportunities and implements custom AI sales assistants, lead generators, content engines, support agents, answer-engine SEO, and end-to-end automation systems."
   },
   {
     id: 2,
     category: "Free Diagnostic",
     question: "How does the Free AI Wave Check™ work?",
     answer:
-      "The Free AI Wave Check is a 5-question diagnostic at https://otdaisurfer.surf/wave-check that pinpoints your biggest bottleneck (lead response, consistent content, repetitive operations) and gives you a practical first move with a recommended implementation path."
+      "The Free AI Wave Check is a 5-question diagnostic at https://aisurferotd.pages.dev/wave-check that pinpoints your biggest bottleneck (lead response, consistent content, repetitive operations) and gives you a practical first move with a recommended implementation path."
   },
   {
     id: 3,
@@ -263,7 +263,7 @@ let faqs = [
     category: "Strategy & Booking",
     question: "How can I book an AI Strategy Call or get in touch?",
     answer:
-      "Schedule directly via Calendly at https://calendly.com/oceantidedrop/new-meeting, email oceantidedropservice@gmail.com, or explore https://otdaisurfer.surf."
+      "Schedule directly via Calendly at https://calendly.com/oceantidedrop/new-meeting, email oceantidedropservice@gmail.com, or explore https://aisurferotd.pages.dev."
   },
   {
     id: 5,
@@ -288,9 +288,9 @@ let gitHubConfig = {
   repoName: "AISurfer-",
   repoOwner: "otdaisurfer",
   repoUrl: "https://github.com/otdaisurfer/AISurfer-",
-  websiteUrl: "https://otdaisurfer.surf",
+  websiteUrl: "https://aisurferotd.pages.dev",
   branch: "main",
-  lastDeploymentStatus: "Connected: otdaisurfer/AISurfer- (Live on otdaisurfer.surf)"
+  lastDeploymentStatus: "Connected: otdaisurfer/AISurfer- (Live on aisurferotd.pages.dev)"
 };
 
 // AI Intent Classification & Response Logic (mirrors SurferAiReceptionist.kt)
@@ -373,13 +373,13 @@ function generateAiSurferResponse(callerName = "Inquirer", question = "") {
     const priceLabel = matchedProd.price === 0 ? "Free" : `$${matchedProd.price.toFixed(0)}`;
     responseText = `Aloha ${callerName}! Stoked to help you with ${matchedProd.name} (${priceLabel}). ${matchedProd.description} [${matchedProd.surfLevel}]. Check it out at ${matchedProd.directUrl}. I've logged this for our Ocean Tide Drop AI team!`;
   } else if (matchedFaq) {
-    responseText = `Aloha ${callerName}! Ocean Tide Drop AI Surfer (otdaisurfer.surf) has got you covered! ${matchedFaq.answer}`;
+    responseText = `Aloha ${callerName}! Ocean Tide Drop AI Surfer (aisurferotd.pages.dev) has got you covered! ${matchedFaq.answer}`;
   } else if (q.includes("github") || q.includes("repo") || q.includes("aisurfer")) {
-    responseText = `Aloha ${callerName}! Our official GitHub connected repository is otdaisurfer/AISurfer- (https://github.com/otdaisurfer/AISurfer-), powering https://otdaisurfer.surf!`;
+    responseText = `Aloha ${callerName}! Our official GitHub connected repository is otdaisurfer/AISurfer- (https://github.com/otdaisurfer/AISurfer-), powering https://aisurferotd.pages.dev!`;
   } else if (q.includes("price") || q.includes("cost") || q.includes("rate")) {
-    responseText = `Aloha ${callerName}! Offerings on https://otdaisurfer.surf start with Free AI Wave Check™ ($0), Wave Starter™ sprints at $497 (Stripe checkout), Wave Builder at $1,997, and Big Kahuna™ / Tsunami Growth at $3,997.`;
+    responseText = `Aloha ${callerName}! Offerings on https://aisurferotd.pages.dev start with Free AI Wave Check™ ($0), Wave Starter™ sprints at $497 (Stripe checkout), Wave Builder at $1,997, and Big Kahuna™ / Tsunami Growth at $3,997.`;
   } else {
-    responseText = `Aloha ${callerName}! Thanks for reaching out to Ocean Tide Drop AI Surfer (https://otdaisurfer.surf). Regarding "${question}", our AI engineering team builds custom workflows, sales assistants, content engines, and answer engine SEO. Logged for crew follow-up!`;
+    responseText = `Aloha ${callerName}! Thanks for reaching out to Ocean Tide Drop AI Surfer (https://aisurferotd.pages.dev). Regarding "${question}", our AI engineering team builds custom workflows, sales assistants, content engines, and answer engine SEO. Logged for crew follow-up!`;
   }
 
   return {
@@ -722,7 +722,7 @@ function getAppHtml() {
 </head>
 <body>
   <div class="status-bar">
-    <div>🟢 <strong>KAI AI RECEPTIONIST</strong> • Guarding <a href="https://otdaisurfer.surf" style="color:var(--surf-turquoise)">otdaisurfer.surf</a> • Repo: <strong>otdaisurfer/AISurfer-</strong></div>
+    <div>🟢 <strong>KAI AI RECEPTIONIST</strong> • Guarding <a href="https://aisurferotd.pages.dev" style="color:var(--surf-turquoise)">aisurferotd.pages.dev</a> • Repo: <strong>otdaisurfer/AISurfer-</strong></div>
     <div id="statusCounts">Loading telemetry...</div>
   </div>
   <div class="container">

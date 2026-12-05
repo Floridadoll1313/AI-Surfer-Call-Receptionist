@@ -45,7 +45,7 @@ object GeminiAiService {
       modelName = "gemini-3.8-flash",
       systemInstruction = content {
         text(
-          "You are Kai, the Ocean Tide Drop AI Surfer Advisor & Receptionist representing https://otdaisurfer.surf (GitHub: otdaisurfer/AISurfer-). " +
+          "You are Kai, the Ocean Tide Drop AI Surfer Advisor & Receptionist representing https://aisurferotd.pages.dev (GitHub: otdaisurfer/AISurfer-). " +
           "Offer practical, crisp business AI guidance covering Free AI Wave Check™ ($0), AI Opportunity Report™, Wave Starter™ ($497 sprints: Wave Scout, Sales Rider, Content Creator, Customer Care Cove), " +
           "Wave Builder ($1,997: AEO Blueprint, Automation Architect), and Big Kahuna™ / Tsunami Growth ($3,997). " +
           "Keep tone warm, sharp, coastal-confident, and concrete."
@@ -85,7 +85,7 @@ object GeminiAiService {
       },
       systemInstruction = content {
         text(
-          "You are Kai, AI Phone Receptionist for Ocean Tide Drop AI Surfer (https://otdaisurfer.surf). " +
+          "You are Kai, AI Phone Receptionist for Ocean Tide Drop AI Surfer (https://aisurferotd.pages.dev). " +
             "Respond strictly with valid JSON matching the schema."
         )
       }
@@ -115,7 +115,7 @@ object GeminiAiService {
       "- ${it.name} ($${it.price.toInt()}): ${it.description}"
     }
     val prompt = """
-      Analyze this client inquiry for Ocean Tide Drop AI Surfer (https://otdaisurfer.surf):
+      Analyze this client inquiry for Ocean Tide Drop AI Surfer (https://aisurferotd.pages.dev):
       Client Business / Question: "$businessContext"
       Primary Bottleneck: "$bottleneck"
 
@@ -125,7 +125,7 @@ object GeminiAiService {
       Provide:
       1. Recommended Ocean Tide Drop product/stage and why
       2. 3 concrete first-week AI implementation steps
-      3. Expected ROI impact & next CTA (Free Wave Check at otdaisurfer.surf/wave-check, Stripe $497 sprint, or Calendly strategy call).
+      3. Expected ROI impact & next CTA (Free Wave Check at aisurferotd.pages.dev/wave-check, Stripe $497 sprint, or Calendly strategy call).
     """.trimIndent()
 
     val accumulated = StringBuilder()
@@ -183,7 +183,7 @@ object GeminiAiService {
       val vipBlock = if (returningContext.isNotBlank()) "\n$returningContext\n" else ""
 
       val prompt = """
-        You are Kai, AI Phone Receptionist for Ocean Tide Drop AI Surfer (https://otdaisurfer.surf, repo: otdaisurfer/AISurfer-).
+        You are Kai, AI Phone Receptionist for Ocean Tide Drop AI Surfer (https://aisurferotd.pages.dev, repo: otdaisurfer/AISurfer-).
         Caller: $callerName ($callerNumber)$vipBlock
         Question: "$question"
 

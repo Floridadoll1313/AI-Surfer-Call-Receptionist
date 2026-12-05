@@ -41,10 +41,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +56,8 @@ import com.example.auth.PhoneVerificationStage
 import com.example.auth.PhoneVerificationUiState
 import com.example.integrations.BusinessLineId
 import com.example.integrations.BusinessPhonesConfig
+import com.example.ui.input.deduplicateHardwareKeyEvents
+import com.example.ui.input.rememberDeduplicatedOnValueChange
 import com.example.ui.theme.OceanTheme
 
 @Composable
@@ -79,6 +84,9 @@ fun PhoneVerificationCard(
 
   var phoneNumberInput by remember(targetLine, defaultNumber) { mutableStateOf(defaultNumber) }
   var otpCodeInput by remember(verificationState.stage) { mutableStateOf("") }
+  var showPhoneNumPad by remember { mutableStateOf(false) }
+  var showOtpNumPad by remember { mutableStateOf(false) }
+  val keyboardController = LocalSoftwareKeyboardController.current
 
   Card(
     modifier = modifier
@@ -252,17 +260,28 @@ fun PhoneVerificationCard(
 
       Spacer(modifier = Modifier.height(10.dp))
 
+      val deduplicatedPhoneInputChange = rememberDeduplicatedOnValueChange(phoneNumberInput) { phoneNumberInput = it }
       OutlinedTextField(
         value = phoneNumberInput,
-        onValueChange = { phoneNumberInput = it },
+        onValueChange = deduplicatedPhoneInputChange,
         label = { Text("${targetLine.shortLabel} Cell Number (e.g. +1 808-555-1234)", fontSize = 11.sp) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(
           keyboardType = KeyboardType.Phone,
+          imeAction = ImeAction.Done,
           autoCorrectEnabled = false
         ),
+        trailingIcon = {
+          NumberPadToggleIconButton(
+            isOpen = showPhoneNumPad,
+            onToggle = { showPhoneNumPad = !showPhoneNumPad },
+            tag = "phone_verify_number_numpad_toggle"
+          )
+        },
         modifier = Modifier
           .fillMaxWidth()
+          .deduplicateHardwareKeyEvents()
+          .onFocusChanged { if (it.isFocused) keyboardController?.show() }
           .testTag("phone_verify_number_input"),
         colors = OutlinedTextFieldDefaults.colors(
           focusedBorderColor = colors.goldenSun,
@@ -270,6 +289,15 @@ fun PhoneVerificationCard(
           focusedTextColor = colors.textPrimary,
           unfocusedTextColor = colors.textPrimary
         )
+      )
+
+      CompactNumericKeypad(
+        visible = showPhoneNumPad,
+        mode = NumericKeypadMode.PHONE,
+        currentValue = phoneNumberInput,
+        onValueChange = { phoneNumberInput = it },
+        onDismiss = { showPhoneNumPad = false },
+        tagPrefix = "phone_verify_number"
       )
 
       Spacer(modifier = Modifier.height(10.dp))
@@ -337,20 +365,31 @@ fun PhoneVerificationCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
               ) {
+                val deduplicatedOtpChange = rememberDeduplicatedOnValueChange(otpCodeInput) { raw ->
+                  val digits = raw.filter { ch -> ch.isDigit() }
+                  if (digits.length <= 6) otpCodeInput = digits
+                }
                 OutlinedTextField(
                   value = otpCodeInput,
-                  onValueChange = { raw ->
-                    val digits = raw.filter { ch -> ch.isDigit() }
-                    if (digits.length <= 6) otpCodeInput = digits
-                  },
+                  onValueChange = deduplicatedOtpChange,
                   label = { Text("6-Digit Code", fontSize = 11.sp) },
                   singleLine = true,
                   keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done,
                     autoCorrectEnabled = false
                   ),
+                  trailingIcon = {
+                    NumberPadToggleIconButton(
+                      isOpen = showOtpNumPad,
+                      onToggle = { showOtpNumPad = !showOtpNumPad },
+                      tag = "phone_verify_otp_numpad_toggle"
+                    )
+                  },
                   modifier = Modifier
                     .weight(1f)
+                    .deduplicateHardwareKeyEvents()
+                    .onFocusChanged { if (it.isFocused) keyboardController?.show() }
                     .testTag("phone_verify_otp_input"),
                   colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = colors.turquoise,
@@ -370,6 +409,18 @@ fun PhoneVerificationCard(
                   Text("Verify", color = colors.abyss, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
               }
+              CompactNumericKeypad(
+                visible = showOtpNumPad,
+                mode = NumericKeypadMode.DIGITS_ONLY,
+                currentValue = otpCodeInput,
+                onValueChange = { raw ->
+                  val digits = raw.filter { ch -> ch.isDigit() }
+                  if (digits.length <= 6) otpCodeInput = digits
+                },
+                onDismiss = { showOtpNumPad = false },
+                tagPrefix = "phone_verify_otp",
+                maxLength = 6
+              )
               Spacer(modifier = Modifier.height(6.dp))
               OutlinedButton(
                 onClick = onResetVerification,

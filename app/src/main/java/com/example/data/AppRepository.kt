@@ -108,6 +108,10 @@ class AppRepository(private val database: AppDatabase) {
     callDao.markPending(callId)
   }
 
+  suspend fun updateCallPriority(callId: Long, urgency: String) {
+    callDao.updateCallPriority(callId, urgency)
+  }
+
   suspend fun deleteCall(callId: Long) {
     callDao.deleteCall(callId)
   }
@@ -122,7 +126,8 @@ class AppRepository(private val database: AppDatabase) {
     reason: String = "Manual crew escalation or overdue trigger",
     targetEmail: String = CallEscalationManager.TARGET_CREW_EMAIL,
     sendNotification: Boolean = true,
-    webhookUrl: String = IntegrationPrefsStore.loadEscalationConfig(context).webhookUrl
+    webhookUrl: String = IntegrationPrefsStore.loadEscalationConfig(context).webhookUrl,
+    isManualEscalation: Boolean = false
   ): CallEntity {
     val updatedCall = call.copy(
       status = "ESCALATED",
@@ -133,7 +138,13 @@ class AppRepository(private val database: AppDatabase) {
     )
     callDao.updateCall(updatedCall)
     if (sendNotification) {
-      CallEscalationManager.triggerEscalationAlert(context, updatedCall, reason, targetEmail)
+      CallEscalationManager.triggerEscalationAlert(
+        context = context,
+        call = updatedCall,
+        urgencyReason = reason,
+        targetEmail = targetEmail,
+        isManualEscalation = isManualEscalation
+      )
     }
     if (webhookUrl.isNotBlank()) {
       EscalationWebhookDispatcher.dispatch(
@@ -158,7 +169,8 @@ class AppRepository(private val database: AppDatabase) {
         reason = "Call unreviewed past ${call.escalationAlertMinutes} minutes limit! Escalated to ocean crew.",
         targetEmail = cfg.targetEmail,
         sendNotification = cfg.alertChannel != com.example.integrations.EscalationAlertChannel.EMAIL,
-        webhookUrl = cfg.webhookUrl
+        webhookUrl = cfg.webhookUrl,
+        isManualEscalation = false
       )
     }
     return overdue

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -65,20 +66,30 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ai.ReceptionistResult
+import com.example.ui.input.deduplicateHardwareKeyEvents
+import com.example.ui.input.rememberDeduplicatedOnValueChange
 import com.example.ai.SurferAiReceptionist
 import com.example.integrations.BusinessLineId
 import com.example.integrations.EscalationAlertChannel
+import com.example.security.BiometricHardwareStatus
 import com.example.ui.OceanSurferViewModel
+import com.example.ui.components.AnsweringMachineDialog
+import com.example.ui.components.AnsweringMachineQuickCard
+import com.example.ui.components.BiometricLockGate
 import com.example.ui.components.OceanWaveHeader
+import com.example.ui.components.isVoicemailCall
 import com.example.ui.theme.OceanTheme
 import kotlinx.coroutines.launch
 
@@ -88,7 +99,11 @@ fun ReceptionistScreen(
   onNavigateToCalls: () -> Unit,
   onOpenPhoneSetup: () -> Unit = {},
   onOpenAiStudio: () -> Unit = {},
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  isAiSettingsLocked: Boolean = false,
+  biometricHardwareStatus: BiometricHardwareStatus = BiometricHardwareStatus.NONE_ENROLLED,
+  biometricAuthError: String? = null,
+  onUnlockAiSettings: () -> Unit = {}
 ) {
   val context = LocalContext.current
   val pendingCalls by viewModel.pendingCalls.collectAsStateWithLifecycle()
@@ -98,6 +113,13 @@ fun ReceptionistScreen(
   val escalationTriggerConfig by viewModel.escalationTriggerConfig.collectAsStateWithLifecycle()
   val businessPhonesConfig by viewModel.businessPhonesConfig.collectAsStateWithLifecycle()
   val voiceUiState by viewModel.voiceUiState.collectAsStateWithLifecycle()
+  val biometricSettings by viewModel.biometricSettings.collectAsStateWithLifecycle()
+  val answeringMachineConfig by viewModel.answeringMachineConfig.collectAsStateWithLifecycle()
+  val allCalls by viewModel.calls.collectAsStateWithLifecycle()
+  val contactTagsByKey by viewModel.contactTagsByKey.collectAsStateWithLifecycle()
+  val attachedRecordings by viewModel.attachedRecordings.collectAsStateWithLifecycle()
+  val voicemailCalls = remember(allCalls) { allCalls.filter { isVoicemailCall(it) } }
+  var showAnsweringMachineDialog by remember { mutableStateOf(false) }
 
   var hasMicPermission by remember {
     mutableStateOf(
@@ -267,6 +289,15 @@ fun ReceptionistScreen(
           }
         }
       }
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      AnsweringMachineQuickCard(
+        config = answeringMachineConfig,
+        voicemailCalls = voicemailCalls,
+        onToggleEnabled = { enabled -> viewModel.setAnsweringMachineEnabled(enabled) },
+        onOpenStudio = { showAnsweringMachineDialog = true }
+      )
 
       Spacer(modifier = Modifier.height(14.dp))
 
@@ -516,14 +547,50 @@ fun ReceptionistScreen(
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      // Section: Voice-to-Text & Speech Setup
-      Text(
-        text = "VOICE-TO-TEXT & SPEECH SETUP",
-        style = MaterialTheme.typography.labelMedium,
-        color = colors.cyan,
-        fontWeight = FontWeight.ExtraBold,
-        letterSpacing = 1.sp
-      )
+      if (isAiSettingsLocked) {
+        BiometricLockGate(
+          title = "AI Receptionist Settings Locked",
+          subtitle = "Unlock with FaceID or Fingerprint to configure Voice-to-Text, Kai Voice Replies, and AI Escalation Triggers.",
+          hardwareStatus = biometricHardwareStatus,
+          errorMessage = biometricAuthError,
+          onUnlockWithBiometrics = onUnlockAiSettings,
+          inlineCard = true,
+          testTagPrefix = "receptionist_settings_biometric_gate"
+        )
+      } else {
+        // Section: Voice-to-Text & Speech Setup
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = "VOICE-TO-TEXT & SPEECH SETUP",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.cyan,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.sp
+          )
+          if (biometricSettings.lockAiSettings && biometricHardwareStatus == BiometricHardwareStatus.READY) {
+            OutlinedButton(
+              onClick = { viewModel.lockBiometricSession() },
+              border = BorderStroke(1.dp, colors.goldenSun.copy(alpha = 0.7f)),
+              shape = RoundedCornerShape(8.dp),
+              modifier = Modifier
+                .defaultMinSize(minHeight = 36.dp)
+                .testTag("receptionist_lock_settings_button")
+            ) {
+              Icon(
+                imageVector = Icons.Default.Lock,
+                contentDescription = "Lock AI receptionist settings",
+                tint = colors.goldenSun,
+                modifier = Modifier.size(13.dp)
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("Lock", color = colors.goldenSun, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+        }
       Text(
         text = "Configure live microphone transcription and spoken AI responses for calls and testing.",
         style = MaterialTheme.typography.bodySmall,
@@ -767,9 +834,10 @@ fun ReceptionistScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
+            val deduplicatedAlertEmailChange = rememberDeduplicatedOnValueChange(alertEmailInput) { alertEmailInput = it }
             OutlinedTextField(
               value = alertEmailInput,
-              onValueChange = { alertEmailInput = it },
+              onValueChange = deduplicatedAlertEmailChange,
               label = { Text("Escalation Alert Email", fontSize = 11.sp) },
               leadingIcon = {
                 Icon(
@@ -780,8 +848,14 @@ fun ReceptionistScreen(
                 )
               },
               singleLine = true,
+              keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Email,
+                imeAction = ImeAction.Done,
+                autoCorrectEnabled = false
+              ),
               modifier = Modifier
                 .weight(1f)
+                .deduplicateHardwareKeyEvents()
                 .testTag("escalation_email_input"),
               colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.turquoise,
@@ -809,14 +883,21 @@ fun ReceptionistScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
+            val deduplicatedWebhookChange = rememberDeduplicatedOnValueChange(webhookUrlInput) { webhookUrlInput = it }
             OutlinedTextField(
               value = webhookUrlInput,
-              onValueChange = { webhookUrlInput = it },
+              onValueChange = deduplicatedWebhookChange,
               label = { Text("Escalation Webhook / Slack URL (Optional)", fontSize = 11.sp) },
               placeholder = { Text("https://hooks.slack.com/services/...", fontSize = 11.sp) },
               singleLine = true,
+              keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Done,
+                autoCorrectEnabled = false
+              ),
               modifier = Modifier
                 .weight(1f)
+                .deduplicateHardwareKeyEvents()
                 .testTag("escalation_webhook_input"),
               colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.turquoise,
@@ -837,6 +918,7 @@ fun ReceptionistScreen(
             }
           }
         }
+      }
       }
 
       Spacer(modifier = Modifier.height(20.dp))
@@ -883,12 +965,15 @@ fun ReceptionistScreen(
             }
           }
 
+          val deduplicatedTestQuestionChange = rememberDeduplicatedOnValueChange(testQuestion) { testQuestion = it }
           OutlinedTextField(
             value = testQuestion,
-            onValueChange = { testQuestion = it },
+            onValueChange = deduplicatedTestQuestionChange,
             placeholder = { Text("Type or tap mic to speak a question...", color = colors.textSecondary, fontSize = 12.sp) },
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
             modifier = Modifier
               .fillMaxWidth()
+              .deduplicateHardwareKeyEvents()
               .testTag("receptionist_test_input"),
             colors = OutlinedTextFieldDefaults.colors(
               focusedBorderColor = colors.turquoise,
@@ -990,5 +1075,38 @@ fun ReceptionistScreen(
 
       Spacer(modifier = Modifier.height(24.dp))
     }
+  }
+
+  if (showAnsweringMachineDialog) {
+    AnsweringMachineDialog(
+      config = answeringMachineConfig,
+      calls = allCalls,
+      contactTagsByKey = contactTagsByKey,
+      attachedRecordings = attachedRecordings,
+      onToggleEnabled = { enabled -> viewModel.setAnsweringMachineEnabled(enabled) },
+      onSaveSettings = { mode, rings, preset, script, maxSecs, beep, aiSummary ->
+        viewModel.updateAnsweringMachineConfig(
+          mode = mode,
+          ringCountBeforeAnswer = rings,
+          activePreset = preset,
+          customGreetingScript = script,
+          maxMessageSeconds = maxSecs,
+          playBeepTone = beep,
+          autoTranscribeWithAi = aiSummary
+        )
+      },
+      onSelectPreset = { preset -> viewModel.selectAnsweringMachinePreset(preset) },
+      onSetGreetingAudio = { uri, name -> viewModel.setCustomGreetingAudio(uri, name) },
+      onClearGreetingAudio = { viewModel.clearCustomGreetingAudio() },
+      onSaveVoicemail = { name, phone, notes, uri, displayName, dur ->
+        viewModel.saveRecordedVoicemail(name, phone, notes, uri, displayName, dur)
+      },
+      onMarkReviewed = { id -> viewModel.markCallReviewed(id) },
+      onAttachRecording = { id, uri, name -> viewModel.attachCallRecording(id, uri, name) },
+      onClearRecording = { id -> viewModel.clearCallRecording(id) },
+      onAddContactTag = { call, tag -> viewModel.addContactTagForCall(call, tag) },
+      onRemoveContactTag = { call, tag -> viewModel.removeContactTagForCall(call, tag) },
+      onDismiss = { showAnsweringMachineDialog = false }
+    )
   }
 }

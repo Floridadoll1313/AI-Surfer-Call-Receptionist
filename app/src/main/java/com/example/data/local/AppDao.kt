@@ -54,6 +54,9 @@ interface CallDao {
   @Query("UPDATE calls SET status = 'ESCALATED', isEscalated = 1, escalatedAt = :time, escalationNotes = :notes WHERE id = :id")
   suspend fun markEscalated(id: Long, time: Long, notes: String)
 
+  @Query("UPDATE calls SET urgency = :urgency, supabaseSynced = 0 WHERE id = :id")
+  suspend fun updateCallPriority(id: Long, urgency: String)
+
   @Query("DELETE FROM calls WHERE id = :id")
   suspend fun deleteCall(id: Long)
 

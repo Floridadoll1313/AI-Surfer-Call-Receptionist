@@ -23,7 +23,7 @@ class SurferAiReceptionistTest {
       popularBadge = "FREE AUDIT",
       surfLevel = "Stage: Discover",
       ctaText = "Start Free Wave Check",
-      directUrl = "https://otdaisurfer.surf/wave-check",
+      directUrl = "https://aisurferotd.pages.dev/wave-check",
       slug = "wave-check"
     ),
     ProductEntity(
@@ -47,7 +47,7 @@ class SurferAiReceptionistTest {
       popularBadge = "COMPLETE SUITE",
       surfLevel = "Stage: Transform",
       ctaText = "Apply for Transformation",
-      directUrl = "https://otdaisurfer.surf/big-kahuna",
+      directUrl = "https://aisurferotd.pages.dev/big-kahuna",
       slug = "big-kahuna"
     )
   )

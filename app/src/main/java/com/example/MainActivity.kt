@@ -7,17 +7,19 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -56,6 +58,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ai.configureAppCheck
 import com.example.auth.GoogleSignInManager
 import com.example.data.AppRepository
+import com.example.security.BiometricAuthManager
+import com.example.security.BiometricHardwareStatus
 import com.example.telephony.CallEscalationManager
 import com.example.ui.OceanSurferViewModel
 import com.example.ui.OceanSurferViewModelFactory
@@ -68,10 +72,11 @@ import com.example.ui.screens.ClientHubScreen
 import com.example.ui.screens.IntegrationsScreen
 import com.example.ui.screens.ProductsScreen
 import com.example.ui.screens.ReceptionistScreen
+import com.example.ui.screens.UnlockReceptionist
 import com.example.ui.theme.OceanTheme
 import com.example.ui.theme.ThemeProvider
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
   private val notificationTabState = mutableStateOf<Int?>(null)
   private val keyEventFilter = DuplicateKeyEventFilter()
@@ -102,6 +107,19 @@ class MainActivity : ComponentActivity() {
           onConsumedRequestedTab = { notificationTabState.value = null }
         )
       }
+    }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    viewModel.refreshBiometricHardwareStatus()
+    viewModel.evaluateBiometricTimeoutIfNeeded()
+  }
+
+  override fun onStop() {
+    super.onStop()
+    if (!isChangingConfigurations) {
+      viewModel.onAppMovedToBackground()
     }
   }
 
@@ -144,8 +162,79 @@ fun OceanSurferMainContent(
   val googleAccountState by viewModel.googleAccountState.collectAsStateWithLifecycle()
   val pendingEmailEscalation by viewModel.pendingEmailEscalation.collectAsStateWithLifecycle()
   val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+  val biometricSettings by viewModel.biometricSettings.collectAsStateWithLifecycle()
+  val biometricHardwareStatus by viewModel.biometricHardwareStatus.collectAsStateWithLifecycle()
+  val isBiometricUnlocked by viewModel.isBiometricSessionUnlocked.collectAsStateWithLifecycle()
+  val biometricLastUnlockedAt by viewModel.biometricLastUnlockedAtMillis.collectAsStateWithLifecycle()
+  val biometricAuthError by viewModel.biometricAuthError.collectAsStateWithLifecycle()
+  val launchUnlockDismissed by viewModel.launchUnlockDismissedForSession.collectAsStateWithLifecycle()
   val snackbarHostState = remember { SnackbarHostState() }
   val context = LocalContext.current
+
+  val showUnlockReceptionistOnLaunch = remember(
+    biometricSettings,
+    isBiometricUnlocked,
+    biometricLastUnlockedAt,
+    biometricHardwareStatus,
+    launchUnlockDismissed
+  ) {
+    viewModel.shouldShowUnlockReceptionistOnLaunch()
+  }
+
+  val isCallLogsLocked = remember(biometricSettings, isBiometricUnlocked, biometricLastUnlockedAt, biometricHardwareStatus) {
+    viewModel.isCallLogsLocked()
+  }
+  val isAiSettingsLocked = remember(biometricSettings, isBiometricUnlocked, biometricLastUnlockedAt, biometricHardwareStatus) {
+    viewModel.isAiSettingsLocked()
+  }
+
+  val triggerBiometricAuth: (String, String) -> Unit = remember(context, biometricSettings) {
+    { title, subtitle ->
+      val hostActivity = context as? FragmentActivity
+      if (hostActivity == null) {
+        viewModel.onBiometricUnlockFailed("Biometric prompt requires a FragmentActivity host.")
+      } else {
+        viewModel.clearBiometricError()
+        BiometricAuthManager.authenticate(
+          activity = hostActivity,
+          title = title,
+          subtitle = subtitle,
+          description = "Verify FaceID, Fingerprint, or Device Lock to protect call logs and AI receptionist settings.",
+          allowDeviceCredential = biometricSettings.allowDeviceCredential,
+          onSuccess = { viewModel.onBiometricUnlockSucceeded() },
+          onError = { err -> viewModel.onBiometricUnlockFailed(err) },
+          onCancelled = {
+            viewModel.onBiometricUnlockFailed("Verification cancelled. Tap below to unlock with FaceID or Fingerprint.")
+          }
+        )
+      }
+    }
+  }
+
+  var lastAutoPromptEpisode by rememberSaveable { mutableStateOf("") }
+  LaunchedEffect(selectedTab) {
+    viewModel.evaluateBiometricTimeoutIfNeeded()
+  }
+  LaunchedEffect(selectedTab, isCallLogsLocked, isAiSettingsLocked, biometricHardwareStatus, showUnlockReceptionistOnLaunch) {
+    if (showUnlockReceptionistOnLaunch) return@LaunchedEffect
+    val lockedForTab = when (selectedTab) {
+      1 -> isCallLogsLocked
+      4 -> isAiSettingsLocked
+      else -> false
+    }
+    if (!lockedForTab) {
+      lastAutoPromptEpisode = ""
+    } else if (biometricHardwareStatus == BiometricHardwareStatus.READY) {
+      val episodeKey = "${selectedTab}_${biometricLastUnlockedAt}_${isBiometricUnlocked}"
+      if (lastAutoPromptEpisode != episodeKey) {
+        lastAutoPromptEpisode = episodeKey
+        when (selectedTab) {
+          1 -> triggerBiometricAuth("Unlock Call Logs", "Verify FaceID or Fingerprint to view calls, trends & exports")
+          4 -> triggerBiometricAuth("Unlock AI Receptionist Settings", "Verify FaceID or Fingerprint to manage AI & phone settings")
+        }
+      }
+    }
+  }
 
   val escalatedCount = remember(allCalls) { allCalls.count { it.status == "ESCALATED" || it.isEscalated } }
   val reviewedCount = remember(allCalls) { allCalls.count { it.status == "REVIEWED" } }
@@ -201,6 +290,24 @@ fun OceanSurferMainContent(
   }
 
   Box(modifier = Modifier.fillMaxSize()) {
+    if (showUnlockReceptionistOnLaunch) {
+      UnlockReceptionist(
+        settings = biometricSettings,
+        hardwareStatus = biometricHardwareStatus,
+        errorMessage = biometricAuthError,
+        onAuthenticated = { viewModel.onBiometricUnlockSucceeded() },
+        onAuthError = { err -> viewModel.onBiometricUnlockFailed(err) },
+        onAuthCancelled = {
+          viewModel.onBiometricUnlockFailed("Verification cancelled. Tap below to unlock with FaceID or Fingerprint.")
+        },
+        onContinueWithProtectedTabsLocked = {
+          viewModel.dismissLaunchUnlockKeepingSectionsLocked()
+        },
+        autoTriggerOnLaunch = true
+      )
+      return@Box
+    }
+
     Scaffold(
       modifier = Modifier
         .fillMaxSize()
@@ -331,6 +438,8 @@ fun OceanSurferMainContent(
         modifier = Modifier
           .fillMaxSize()
           .padding(innerPadding)
+          .consumeWindowInsets(innerPadding)
+          .imePadding()
       ) {
         CallAlertBanner(
           callAlert = activeCallAlert,
@@ -349,12 +458,43 @@ fun OceanSurferMainContent(
               viewModel = viewModel,
               onNavigateToCalls = { selectedTab = 1 },
               onOpenPhoneSetup = { selectedTab = 4 },
-              onOpenAiStudio = { selectedTab = 2 }
+              onOpenAiStudio = { selectedTab = 2 },
+              isAiSettingsLocked = isAiSettingsLocked,
+              biometricHardwareStatus = biometricHardwareStatus,
+              biometricAuthError = biometricAuthError,
+              onUnlockAiSettings = {
+                triggerBiometricAuth(
+                  "Unlock AI Receptionist Settings",
+                  "Verify FaceID or Fingerprint to edit voice & escalation rules"
+                )
+              }
             )
-            1 -> CallsScreen(viewModel = viewModel)
+            1 -> CallsScreen(
+              viewModel = viewModel,
+              isCallLogsLocked = isCallLogsLocked,
+              biometricHardwareStatus = biometricHardwareStatus,
+              biometricAuthError = biometricAuthError,
+              onUnlockCallLogs = {
+                triggerBiometricAuth(
+                  "Unlock Call Logs",
+                  "Verify FaceID or Fingerprint to access calls, trends & exports"
+                )
+              }
+            )
             2 -> ClientHubScreen(viewModel = viewModel)
             3 -> ProductsScreen(viewModel = viewModel)
-            4 -> IntegrationsScreen(viewModel = viewModel)
+            4 -> IntegrationsScreen(
+              viewModel = viewModel,
+              isAiSettingsLocked = isAiSettingsLocked,
+              biometricHardwareStatus = biometricHardwareStatus,
+              biometricAuthError = biometricAuthError,
+              onUnlockAiSettings = {
+                triggerBiometricAuth(
+                  "Unlock AI Receptionist Settings",
+                  "Verify FaceID or Fingerprint to access settings & integrations"
+                )
+              }
+            )
           }
         }
       }

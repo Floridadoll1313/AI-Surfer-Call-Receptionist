@@ -52,10 +52,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,6 +70,8 @@ import com.example.ui.OceanSurferViewModel
 import com.example.ui.components.AiInstrumentsSelectorRow
 import com.example.ui.components.AiInstrumentsStudio
 import com.example.ui.components.OceanWaveHeader
+import com.example.ui.input.deduplicateHardwareKeyEvents
+import com.example.ui.input.rememberDeduplicatedOnValueChange
 import com.example.ui.theme.OceanTheme
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -198,13 +205,16 @@ fun ClientHubScreen(
 
           Spacer(modifier = Modifier.height(10.dp))
 
+          val deduplicatedAdvisorChange = rememberDeduplicatedOnValueChange(advisorInput) { advisorInput = it }
           OutlinedTextField(
             value = advisorInput,
-            onValueChange = { advisorInput = it },
+            onValueChange = deduplicatedAdvisorChange,
             label = { Text("Describe your business or AI goal") },
             placeholder = { Text("e.g. We miss 40% of inbound service calls and need 24/7 lead qualification") },
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
             modifier = Modifier
               .fillMaxWidth()
+              .deduplicateHardwareKeyEvents()
               .testTag("client_advisor_input"),
             minLines = 2,
             maxLines = 4,
@@ -351,12 +361,14 @@ fun ClientHubScreen(
 
           Spacer(modifier = Modifier.height(12.dp))
 
+          val deduplicatedBusinessNameChange = rememberDeduplicatedOnValueChange(businessName) { businessName = it }
           OutlinedTextField(
             value = businessName,
-            onValueChange = { businessName = it },
+            onValueChange = deduplicatedBusinessNameChange,
             label = { Text("Business Name") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("client_business_input"),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth().deduplicateHardwareKeyEvents().testTag("client_business_input"),
             colors = OutlinedTextFieldDefaults.colors(
               focusedBorderColor = colors.turquoise,
               unfocusedBorderColor = colors.teal,
@@ -366,13 +378,18 @@ fun ClientHubScreen(
           )
           Spacer(modifier = Modifier.height(8.dp))
 
+          var showClientPhoneNumPad by remember { mutableStateOf(false) }
+          val keyboardController = LocalSoftwareKeyboardController.current
+
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val deduplicatedContactNameChange = rememberDeduplicatedOnValueChange(contactName) { contactName = it }
             OutlinedTextField(
               value = contactName,
-              onValueChange = { contactName = it },
+              onValueChange = deduplicatedContactNameChange,
               label = { Text("Your Name") },
               singleLine = true,
-              modifier = Modifier.weight(1f).testTag("client_name_input"),
+              keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
+              modifier = Modifier.weight(1f).deduplicateHardwareKeyEvents().testTag("client_name_input"),
               colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.turquoise,
                 unfocusedBorderColor = colors.teal,
@@ -380,12 +397,29 @@ fun ClientHubScreen(
                 unfocusedTextColor = colors.textPrimary
               )
             )
+            val deduplicatedContactPhoneChange = rememberDeduplicatedOnValueChange(contactPhone) { contactPhone = it }
             OutlinedTextField(
               value = contactPhone,
-              onValueChange = { contactPhone = it },
+              onValueChange = deduplicatedContactPhoneChange,
               label = { Text("Phone") },
               singleLine = true,
-              modifier = Modifier.weight(1f).testTag("client_phone_input"),
+              keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Phone,
+                imeAction = ImeAction.Next,
+                autoCorrectEnabled = false
+              ),
+              trailingIcon = {
+                com.example.ui.components.NumberPadToggleIconButton(
+                  isOpen = showClientPhoneNumPad,
+                  onToggle = { showClientPhoneNumPad = !showClientPhoneNumPad },
+                  tag = "client_phone_numpad_toggle"
+                )
+              },
+              modifier = Modifier
+                .weight(1f)
+                .deduplicateHardwareKeyEvents()
+                .onFocusChanged { if (it.isFocused) keyboardController?.show() }
+                .testTag("client_phone_input"),
               colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.turquoise,
                 unfocusedBorderColor = colors.teal,
@@ -394,14 +428,28 @@ fun ClientHubScreen(
               )
             )
           }
+          com.example.ui.components.CompactNumericKeypad(
+            visible = showClientPhoneNumPad,
+            mode = com.example.ui.components.NumericKeypadMode.PHONE,
+            currentValue = contactPhone,
+            onValueChange = { contactPhone = it },
+            onDismiss = { showClientPhoneNumPad = false },
+            tagPrefix = "client_phone"
+          )
           Spacer(modifier = Modifier.height(8.dp))
 
+          val deduplicatedContactEmailChange = rememberDeduplicatedOnValueChange(contactEmail) { contactEmail = it }
           OutlinedTextField(
             value = contactEmail,
-            onValueChange = { contactEmail = it },
+            onValueChange = deduplicatedContactEmailChange,
             label = { Text("Work Email *") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("client_email_input"),
+            keyboardOptions = KeyboardOptions(
+              keyboardType = KeyboardType.Email,
+              imeAction = ImeAction.Done,
+              autoCorrectEnabled = false
+            ),
+            modifier = Modifier.fillMaxWidth().deduplicateHardwareKeyEvents().testTag("client_email_input"),
             colors = OutlinedTextFieldDefaults.colors(
               focusedBorderColor = colors.turquoise,
               unfocusedBorderColor = colors.teal,
@@ -507,16 +555,16 @@ fun ClientHubScreen(
           OutlinedButton(
             onClick = {
               try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://otdaisurfer.surf")))
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aisurferotd.pages.dev")))
               } catch (_: Exception) {}
             },
             border = BorderStroke(1.dp, colors.cyan),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().testTag("client_open_website_button")
           ) {
-            Icon(Icons.Default.OpenInBrowser, contentDescription = "Open otdaisurfer.surf", tint = colors.cyan, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.OpenInBrowser, contentDescription = "Open aisurferotd.pages.dev", tint = colors.cyan, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Visit https://otdaisurfer.surf", color = colors.cyan, fontSize = 12.sp)
+            Text("Visit https://aisurferotd.pages.dev", color = colors.cyan, fontSize = 12.sp)
           }
         }
       }

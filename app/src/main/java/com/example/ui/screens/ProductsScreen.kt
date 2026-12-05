@@ -54,10 +54,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -70,6 +75,8 @@ import com.example.data.local.FaqEntity
 import com.example.data.local.ProductEntity
 import com.example.ui.OceanSurferViewModel
 import com.example.ui.components.OceanWaveHeader
+import com.example.ui.input.deduplicateHardwareKeyEvents
+import com.example.ui.input.rememberDeduplicatedOnValueChange
 import com.example.ui.theme.OceanTheme
 import kotlinx.coroutines.launch
 
@@ -137,7 +144,7 @@ fun ProductsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
       OceanWaveHeader(
         title = "AI Products & Knowledge Hub",
-        subtitle = "Official Catalog from https://otdaisurfer.surf"
+        subtitle = "Official Catalog from https://aisurferotd.pages.dev"
       )
 
       SecondaryTabRow(
@@ -198,7 +205,7 @@ fun ProductsScreen(
                   Spacer(modifier = Modifier.width(10.dp))
                   Column(modifier = Modifier.weight(1f)) {
                     Text(
-                      text = "Live Catalog: otdaisurfer.surf",
+                      text = "Live Catalog: aisurferotd.pages.dev",
                       color = colors.textPrimary,
                       fontWeight = FontWeight.Bold,
                       fontSize = 13.sp
@@ -230,7 +237,7 @@ fun ProductsScreen(
 
                   Button(
                     onClick = {
-                      val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://otdaisurfer.surf"))
+                      val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://aisurferotd.pages.dev"))
                       try { context.startActivity(intent) } catch (e: Exception) {}
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.cardSecondary),
@@ -252,11 +259,11 @@ fun ProductsScreen(
               onAskAi = {
                 openAiPreview(
                   title = product.name,
-                  question = "Tell a prospective client what ${product.name} includes, pricing, and next steps on otdaisurfer.surf."
+                  question = "Tell a prospective client what ${product.name} includes, pricing, and next steps on aisurferotd.pages.dev."
                 )
               },
               onOpenLink = { url ->
-                val targetUrl = url.ifBlank { "https://otdaisurfer.surf" }
+                val targetUrl = url.ifBlank { "https://aisurferotd.pages.dev" }
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
                 try { context.startActivity(intent) } catch (e: Exception) {}
               }
@@ -313,16 +320,19 @@ fun ProductsScreen(
   if (showAddProductDialog) {
     AlertDialog(
       onDismissRequest = { showAddProductDialog = false },
+      modifier = Modifier.deduplicateHardwareKeyEvents(),
       containerColor = colors.deepBlue,
       title = { Text("Add Surf Product / Service", color = colors.textPrimary, fontWeight = FontWeight.Bold) },
       text = {
         Column {
+          val deduplicatedNewNameChange = rememberDeduplicatedOnValueChange(newName) { newName = it }
           OutlinedTextField(
             value = newName,
-            onValueChange = { newName = it },
+            onValueChange = deduplicatedNewNameChange,
             label = { Text("Product Name") },
             placeholder = { Text("e.g. Sunset Surfboard Wax") },
-            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth().deduplicateHardwareKeyEvents(),
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
               focusedBorderColor = colors.turquoise,
@@ -332,13 +342,32 @@ fun ProductsScreen(
             )
           )
           Spacer(modifier = Modifier.height(6.dp))
+          var showPriceNumPad by remember { mutableStateOf(false) }
+          val keyboardController = LocalSoftwareKeyboardController.current
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val deduplicatedNewPriceChange = rememberDeduplicatedOnValueChange(newPrice) { newPrice = it }
             OutlinedTextField(
               value = newPrice,
-              onValueChange = { newPrice = it },
+              onValueChange = deduplicatedNewPriceChange,
               label = { Text("Price ($)") },
               placeholder = { Text("35.00") },
-              modifier = Modifier.weight(1f),
+              keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Decimal,
+                imeAction = ImeAction.Next,
+                autoCorrectEnabled = false
+              ),
+              trailingIcon = {
+                com.example.ui.components.NumberPadToggleIconButton(
+                  isOpen = showPriceNumPad,
+                  onToggle = { showPriceNumPad = !showPriceNumPad },
+                  tag = "product_price_numpad_toggle"
+                )
+              },
+              modifier = Modifier
+                .weight(1f)
+                .deduplicateHardwareKeyEvents()
+                .onFocusChanged { if (it.isFocused) keyboardController?.show() }
+                .testTag("product_price_input"),
               singleLine = true,
               colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.turquoise,
@@ -347,11 +376,13 @@ fun ProductsScreen(
                 unfocusedTextColor = colors.textPrimary
               )
             )
+            val deduplicatedNewCategoryChange = rememberDeduplicatedOnValueChange(newCategory) { newCategory = it }
             OutlinedTextField(
               value = newCategory,
-              onValueChange = { newCategory = it },
+              onValueChange = deduplicatedNewCategoryChange,
               label = { Text("Category") },
-              modifier = Modifier.weight(1f),
+              keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
+              modifier = Modifier.weight(1f).deduplicateHardwareKeyEvents(),
               singleLine = true,
               colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.turquoise,
@@ -361,13 +392,23 @@ fun ProductsScreen(
               )
             )
           }
+          com.example.ui.components.CompactNumericKeypad(
+            visible = showPriceNumPad,
+            mode = com.example.ui.components.NumericKeypadMode.DECIMAL,
+            currentValue = newPrice,
+            onValueChange = { newPrice = it },
+            onDismiss = { showPriceNumPad = false },
+            tagPrefix = "product_price"
+          )
           Spacer(modifier = Modifier.height(6.dp))
+          val deduplicatedNewDescChange = rememberDeduplicatedOnValueChange(newDesc) { newDesc = it }
           OutlinedTextField(
             value = newDesc,
-            onValueChange = { newDesc = it },
+            onValueChange = deduplicatedNewDescChange,
             label = { Text("Description") },
             placeholder = { Text("Explain features, specs, and benefits for the AI...") },
-            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth().deduplicateHardwareKeyEvents(),
             colors = OutlinedTextFieldDefaults.colors(
               focusedBorderColor = colors.turquoise,
               unfocusedBorderColor = colors.teal,
@@ -404,16 +445,19 @@ fun ProductsScreen(
   if (showAddFaqDialog) {
     AlertDialog(
       onDismissRequest = { showAddFaqDialog = false },
+      modifier = Modifier.deduplicateHardwareKeyEvents(),
       containerColor = colors.deepBlue,
       title = { Text("Add Business Q&A", color = colors.textPrimary, fontWeight = FontWeight.Bold) },
       text = {
         Column {
+          val deduplicatedFaqCatChange = rememberDeduplicatedOnValueChange(newFaqCat) { newFaqCat = it }
           OutlinedTextField(
             value = newFaqCat,
-            onValueChange = { newFaqCat = it },
+            onValueChange = deduplicatedFaqCatChange,
             label = { Text("Category") },
             placeholder = { Text("e.g. Parking, Rentals, Weather") },
-            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth().deduplicateHardwareKeyEvents(),
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
               focusedBorderColor = colors.turquoise,
@@ -423,12 +467,14 @@ fun ProductsScreen(
             )
           )
           Spacer(modifier = Modifier.height(6.dp))
+          val deduplicatedFaqQChange = rememberDeduplicatedOnValueChange(newFaqQ) { newFaqQ = it }
           OutlinedTextField(
             value = newFaqQ,
-            onValueChange = { newFaqQ = it },
+            onValueChange = deduplicatedFaqQChange,
             label = { Text("Question") },
             placeholder = { Text("What question will callers ask?") },
-            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth().deduplicateHardwareKeyEvents(),
             colors = OutlinedTextFieldDefaults.colors(
               focusedBorderColor = colors.turquoise,
               unfocusedBorderColor = colors.teal,
@@ -437,12 +483,14 @@ fun ProductsScreen(
             )
           )
           Spacer(modifier = Modifier.height(6.dp))
+          val deduplicatedFaqAChange = rememberDeduplicatedOnValueChange(newFaqA) { newFaqA = it }
           OutlinedTextField(
             value = newFaqA,
-            onValueChange = { newFaqA = it },
+            onValueChange = deduplicatedFaqAChange,
             label = { Text("Official Business Answer") },
             placeholder = { Text("What should the AI receptionist answer?") },
-            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth().deduplicateHardwareKeyEvents(),
             colors = OutlinedTextFieldDefaults.colors(
               focusedBorderColor = colors.turquoise,
               unfocusedBorderColor = colors.teal,

@@ -7,10 +7,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import com.example.integrations.ChatGptConfig
 import com.example.integrations.IntegrationPrefsStore
 import com.example.ai.SurferAiReceptionist
+import com.example.ui.OceanSurferViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,9 +43,33 @@ class MainActivityLaunchTest {
     composeTestRule.onNodeWithTag("open_ai_instruments_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("test_call_alert_button").assertDoesNotExist()
 
-    // Navigate to Dashboard (Wave Summary + Search & Filters)
+    // Verify Call Logs and AI Receptionist Settings are protected by Biometric Lock Gate before unlock
     composeTestRule.onNodeWithTag("nav_calls").performClick()
+    composeTestRule.onNodeWithTag("calls_biometric_gate_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("top_call_search_input").assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("nav_integrations").performClick()
+    composeTestRule.onNodeWithTag("settings_biometric_gate_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("chatgpt_integration_card").assertDoesNotExist()
+
+    // Simulate successful biometric verification on host activity
+    composeTestRule.runOnUiThread {
+      ViewModelProvider(composeTestRule.activity)[OceanSurferViewModel::class.java]
+        .onBiometricUnlockSucceeded()
+    }
+    composeTestRule.waitForIdle()
+
+    // Navigate to Dashboard (Pinned Search, Export, Schedule, Notification Settings, Wave Summary, Filters, Trends & Plan)
+    composeTestRule.onNodeWithTag("nav_calls").performClick()
+    composeTestRule.onNodeWithTag("top_call_search_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("export_calls_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_schedule_call_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("open_notification_settings_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("open_notification_settings_button").performClick()
+    composeTestRule.onNodeWithTag("call_notification_settings_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("close_notification_settings_dialog_button").performClick()
     composeTestRule.onNodeWithTag("call_summary_dashboard").assertIsDisplayed()
+
     composeTestRule.onNodeWithTag("mode_search_filters_button").performClick()
     composeTestRule.onNodeWithTag("call_search_input").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("BUSINESS PHONE LINE").performScrollTo().assertIsDisplayed()
@@ -52,6 +78,16 @@ class MainActivityLaunchTest {
     composeTestRule.onNodeWithTag("phone_line_filter_chip_all").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("phone_line_filter_chip_phone_1").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("phone_line_filter_chip_phone_2").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("call_export_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("CALL PRIORITY TAGS").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("priority_filter_chip_sort_toggle").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("priority_filter_chip_urgent_vip").performScrollTo().assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("mode_trends_schedule_button").performClick()
+    composeTestRule.onNodeWithTag("visual_call_trends_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("swell_trends_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("call_export_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("schedule_call_button").performScrollTo().assertIsDisplayed()
 
     // Navigate to Client AI and verify all 7 AI instruments selector + switching
     composeTestRule.onNodeWithTag("nav_client_hub").performClick()
@@ -61,7 +97,7 @@ class MainActivityLaunchTest {
     composeTestRule.onNodeWithTag("ai_tool_chip_wave_advisor").performClick()
     composeTestRule.onNodeWithTag("client_ai_advisor_card").assertIsDisplayed()
 
-    // Products and Settings (2-Phone Setup + Phone Verification + Publishing)
+    // Products and Settings (2-Phone Setup + Phone Verification + Biometric Security + Notification Settings + Publishing)
     composeTestRule.onNodeWithTag("nav_products").performClick()
     composeTestRule.onNodeWithTag("add_item_fab").assertIsDisplayed()
     composeTestRule.onNodeWithTag("nav_integrations").performClick()
@@ -70,7 +106,13 @@ class MainActivityLaunchTest {
     composeTestRule.onNodeWithTag("two_phone_setup_card").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("phone_verification_card").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("permissions_and_publishing_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("biometric_security_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("call_notification_settings_card").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("chatgpt_integration_card").performScrollTo().assertIsDisplayed()
+
+    // Tap Lock Now and verify biometric lock gate re-engages immediately
+    composeTestRule.onNodeWithTag("biometric_lock_now_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("settings_biometric_gate_card").assertIsDisplayed()
   }
 
   @Test
@@ -81,8 +123,16 @@ class MainActivityLaunchTest {
       ChatGptConfig(apiKey = "sk-test-custom-override", model = "gpt-4o", isEnabled = true)
     )
 
+    composeTestRule.runOnUiThread {
+      ViewModelProvider(composeTestRule.activity)[OceanSurferViewModel::class.java]
+        .onBiometricUnlockSucceeded()
+    }
+    composeTestRule.waitForIdle()
+
     composeTestRule.onNodeWithTag("nav_integrations").performClick()
+    composeTestRule.onNodeWithTag("supabase_integration_card").performScrollTo()
     composeTestRule.onNodeWithTag("clear_chatgpt_key_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
 
     composeTestRule.waitUntil(timeoutMillis = 5000) {
       org.robolectric.shadows.ShadowLooper.idleMainLooper()

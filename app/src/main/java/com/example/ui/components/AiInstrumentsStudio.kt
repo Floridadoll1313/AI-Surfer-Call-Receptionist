@@ -28,6 +28,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import com.example.ui.input.deduplicateHardwareKeyEvents
+import com.example.ui.input.rememberDeduplicatedOnValueChange
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -219,13 +222,15 @@ private fun CopilotChatInstrumentCard(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+      val deduplicatedCopilotChange = rememberDeduplicatedOnValueChange(input) { input = it }
       OutlinedTextField(
         value = input,
-        onValueChange = { input = it },
+        onValueChange = deduplicatedCopilotChange,
         label = { Text("Ask Kai Copilot...", fontSize = 11.sp) },
         singleLine = false,
         maxLines = 3,
-        modifier = Modifier.weight(1f).testTag("copilot_chat_input"),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+        modifier = Modifier.weight(1f).deduplicateHardwareKeyEvents().testTag("copilot_chat_input"),
         colors = instrumentFieldColors()
       )
       Button(
@@ -302,12 +307,14 @@ private fun VisionScannerInstrumentCard(
     }
 
     Spacer(modifier = Modifier.height(8.dp))
+    val deduplicatedInstructionChange = rememberDeduplicatedOnValueChange(instruction) { instruction = it }
     OutlinedTextField(
       value = instruction,
-      onValueChange = { instruction = it },
+      onValueChange = deduplicatedInstructionChange,
       label = { Text("What should Gemini extract? (Optional)", fontSize = 11.sp) },
       placeholder = { Text("e.g. Extract phone, email, offer & AI automation fit", fontSize = 11.sp) },
-      modifier = Modifier.fillMaxWidth().testTag("vision_instruction_input"),
+      keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+      modifier = Modifier.fillMaxWidth().deduplicateHardwareKeyEvents().testTag("vision_instruction_input"),
       colors = instrumentFieldColors()
     )
     Spacer(modifier = Modifier.height(10.dp))
@@ -358,14 +365,16 @@ private fun ImageStudioInstrumentCard(
     tag = "image_studio_card",
     modifier = modifier
   ) {
+    val deduplicatedPromptChange = rememberDeduplicatedOnValueChange(prompt) { prompt = it }
     OutlinedTextField(
       value = prompt,
-      onValueChange = { prompt = it },
+      onValueChange = deduplicatedPromptChange,
       label = { Text("Describe visual to create or edit", fontSize = 11.sp) },
       placeholder = { Text("e.g. Clean ocean-themed storefront hero banner for local surf shop", fontSize = 11.sp) },
       minLines = 2,
       maxLines = 4,
-      modifier = Modifier.fillMaxWidth().testTag("image_studio_prompt_input"),
+      keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+      modifier = Modifier.fillMaxWidth().deduplicateHardwareKeyEvents().testTag("image_studio_prompt_input"),
       colors = instrumentFieldColors()
     )
     Spacer(modifier = Modifier.height(8.dp))
@@ -459,13 +468,15 @@ private fun PitchBuilderInstrumentCard(
     tag = "pitch_builder_card",
     modifier = modifier
   ) {
+    val deduplicatedProspectChange = rememberDeduplicatedOnValueChange(prospect) { prospect = it }
     OutlinedTextField(
       value = prospect,
-      onValueChange = { prospect = it },
+      onValueChange = deduplicatedProspectChange,
       label = { Text("Client Business or Industry", fontSize = 11.sp) },
       placeholder = { Text("e.g. Maui Eco Boat Tours", fontSize = 11.sp) },
       singleLine = true,
-      modifier = Modifier.fillMaxWidth().testTag("pitch_prospect_input"),
+      keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+      modifier = Modifier.fillMaxWidth().deduplicateHardwareKeyEvents().testTag("pitch_prospect_input"),
       colors = instrumentFieldColors()
     )
     Spacer(modifier = Modifier.height(10.dp))
@@ -631,9 +642,10 @@ private fun TranslatorVoiceInstrumentCard(
       }
     }
     Spacer(modifier = Modifier.height(8.dp))
+    val deduplicatedSourceChange = rememberDeduplicatedOnValueChange(sourceText) { sourceText = it }
     OutlinedTextField(
       value = sourceText,
-      onValueChange = { sourceText = it },
+      onValueChange = deduplicatedSourceChange,
       label = { Text("Message to translate or rewrite", fontSize = 11.sp) },
       trailingIcon = {
         IconButton(
@@ -651,7 +663,8 @@ private fun TranslatorVoiceInstrumentCard(
       },
       minLines = 2,
       maxLines = 4,
-      modifier = Modifier.fillMaxWidth().testTag("translator_source_input"),
+      keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+      modifier = Modifier.fillMaxWidth().deduplicateHardwareKeyEvents().testTag("translator_source_input"),
       colors = instrumentFieldColors()
     )
     Spacer(modifier = Modifier.height(10.dp))

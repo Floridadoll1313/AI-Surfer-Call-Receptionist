@@ -112,10 +112,7 @@ class CallSummaryDashboardTest {
     }
 
     composeTestRule.waitUntil(timeoutMillis = 5000) {
-      runCatching {
-        composeTestRule.onNodeWithTag("call_summary_item_102").assertExists()
-        true
-      }.getOrDefault(false)
+      viewModel.latestCalls.value.any { it.id == 102L }
     }
 
     composeTestRule.onNodeWithTag("call_summary_dashboard").assertIsDisplayed()

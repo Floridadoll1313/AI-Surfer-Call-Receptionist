@@ -62,6 +62,8 @@ abstract class AppDatabase : RoomDatabase() {
         super.onOpen(db)
         db.execSQL("UPDATE products SET price = 297.0, surfLevel = 'Stage: Diagnose (\$297)', directUrl = 'https://buy.stripe.com/14A4gz2pt0WSfPs1tt4gg0f' WHERE slug = 'ai-opportunity-report' AND price = 0.0 AND surfLevel = 'Stage: Diagnose (Free Tier)'")
         db.execSQL("UPDATE products SET price = 497.0, surfLevel = 'Stage: Plan (\$497)' WHERE slug = 'aeo-blueprint' AND price = 1997.0 AND surfLevel = 'Stage: Plan (Wave Builder)'")
+        db.execSQL("UPDATE products SET directUrl = REPLACE(directUrl, 'otdaisurfer.surf', 'aisurferotd.pages.dev') WHERE directUrl LIKE '%otdaisurfer.surf%'")
+        db.execSQL("UPDATE business_faq SET answer = REPLACE(answer, 'otdaisurfer.surf', 'aisurferotd.pages.dev') WHERE answer LIKE '%otdaisurfer.surf%'")
         INSTANCE?.let { database ->
           CoroutineScope(Dispatchers.IO).launch {
             upgradeDataIfLegacy(database)
@@ -85,7 +87,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     suspend fun upgradeDataIfLegacy(database: AppDatabase) {
       val productDao = database.productDao()
-      // If legacy surfboard placeholder exists, overwrite with official products from otdaisurfer.surf
+      // If legacy surfboard placeholder exists, overwrite with official products from aisurferotd.pages.dev
       if (productDao.findOldSurfboardSample() != null || productDao.getCount() == 0) {
         productDao.deleteAllProducts()
         productDao.insertProducts(initialProducts)
@@ -116,7 +118,7 @@ abstract class AppDatabase : RoomDatabase() {
         popularBadge = "Start Here",
         surfLevel = "Stage: Discover (Free)",
         ctaText = "Start Free Wave Check",
-        directUrl = "https://otdaisurfer.surf/wave-check",
+        directUrl = "https://aisurferotd.pages.dev/wave-check",
         slug = "wave-check"
       ),
       ProductEntity(
@@ -155,7 +157,7 @@ abstract class AppDatabase : RoomDatabase() {
         popularBadge = "Lead Generation",
         surfLevel = "Stage: Implement (Wave Starter)",
         ctaText = "Ride with Wave Scout",
-        directUrl = "https://otdaisurfer.surf/members/products/wave-scout",
+        directUrl = "https://aisurferotd.pages.dev/members/products/wave-scout",
         slug = "wave-scout"
       ),
       ProductEntity(
@@ -168,7 +170,7 @@ abstract class AppDatabase : RoomDatabase() {
         popularBadge = "Sales Conversion",
         surfLevel = "Stage: Implement (Wave Starter)",
         ctaText = "Meet Sales Rider",
-        directUrl = "https://otdaisurfer.surf/members/products/sales-rider",
+        directUrl = "https://aisurferotd.pages.dev/members/products/sales-rider",
         slug = "sales-rider"
       ),
       ProductEntity(
@@ -181,7 +183,7 @@ abstract class AppDatabase : RoomDatabase() {
         popularBadge = "Marketing Engine",
         surfLevel = "Stage: Implement (Wave Starter)",
         ctaText = "Create with Content Creator",
-        directUrl = "https://otdaisurfer.surf/members/products/content-creator",
+        directUrl = "https://aisurferotd.pages.dev/members/products/content-creator",
         slug = "content-creator"
       ),
       ProductEntity(
@@ -194,7 +196,7 @@ abstract class AppDatabase : RoomDatabase() {
         popularBadge = "Customer Support",
         surfLevel = "Stage: Implement (Wave Starter)",
         ctaText = "Design Support Flow",
-        directUrl = "https://otdaisurfer.surf/members/products/customer-care-cove",
+        directUrl = "https://aisurferotd.pages.dev/members/products/customer-care-cove",
         slug = "customer-care-cove"
       ),
       ProductEntity(
@@ -207,7 +209,7 @@ abstract class AppDatabase : RoomDatabase() {
         popularBadge = "Answer Engine SEO",
         surfLevel = "Stage: Plan (\$497)",
         ctaText = "Build the Blueprint",
-        directUrl = "https://otdaisurfer.surf/members/products/aeo-blueprint",
+        directUrl = "https://aisurferotd.pages.dev/members/products/aeo-blueprint",
         slug = "aeo-blueprint"
       ),
       ProductEntity(
@@ -220,7 +222,7 @@ abstract class AppDatabase : RoomDatabase() {
         popularBadge = "Workflow Strategy",
         surfLevel = "Stage: Plan (Wave Builder)",
         ctaText = "Map Your Workflows",
-        directUrl = "https://otdaisurfer.surf/members/products/automation-blueprint",
+        directUrl = "https://aisurferotd.pages.dev/members/products/automation-blueprint",
         slug = "automation-blueprint"
       ),
       ProductEntity(
@@ -233,7 +235,7 @@ abstract class AppDatabase : RoomDatabase() {
         popularBadge = "Ops Automation",
         surfLevel = "Stage: Implement (Wave Builder)",
         ctaText = "Automate the Work",
-        directUrl = "https://otdaisurfer.surf/members/products/automation-architect",
+        directUrl = "https://aisurferotd.pages.dev/members/products/automation-architect",
         slug = "automation-architect"
       ),
       ProductEntity(
@@ -269,14 +271,14 @@ abstract class AppDatabase : RoomDatabase() {
         id = 1,
         category = "What We Do",
         question = "What is Ocean Tide Drop AI Surfer and how do you help businesses?",
-        answer = "Ocean Tide Drop AI Surfer ('Ride the Wave 🌊 Grow with AI' - https://otdaisurfer.surf) helps businesses identify high-leverage AI opportunities and implements custom AI sales assistants, lead generators, content engines, support agents, answer-engine SEO, and end-to-end automation systems.",
+        answer = "Ocean Tide Drop AI Surfer ('Ride the Wave 🌊 Grow with AI' - https://aisurferotd.pages.dev) helps businesses identify high-leverage AI opportunities and implements custom AI sales assistants, lead generators, content engines, support agents, answer-engine SEO, and end-to-end automation systems.",
         tags = "about, what we do, services, agency, ai surfer, overview"
       ),
       FaqEntity(
         id = 2,
         category = "Free Diagnostic",
         question = "How does the Free AI Wave Check™ work?",
-        answer = "The Free AI Wave Check is a 5-question diagnostic at https://otdaisurfer.surf/wave-check that pinpoints your biggest bottleneck (lead response, consistent content, repetitive operations) and gives you a practical first move with a recommended implementation path.",
+        answer = "The Free AI Wave Check is a 5-question diagnostic at https://aisurferotd.pages.dev/wave-check that pinpoints your biggest bottleneck (lead response, consistent content, repetitive operations) and gives you a practical first move with a recommended implementation path.",
         tags = "wave check, free audit, diagnosis, start, assessment"
       ),
       FaqEntity(
@@ -297,7 +299,7 @@ abstract class AppDatabase : RoomDatabase() {
         id = 5,
         category = "Strategy & Booking",
         question = "How can I book an AI Strategy Call or get in touch?",
-        answer = "You can schedule a strategy session directly via Calendly at https://calendly.com/oceantidedrop/new-meeting, email us at oceantidedropservice@gmail.com, or explore live interactive tools on https://otdaisurfer.surf.",
+        answer = "You can schedule a strategy session directly via Calendly at https://calendly.com/oceantidedrop/new-meeting, email us at oceantidedropservice@gmail.com, or explore live interactive tools on https://aisurferotd.pages.dev.",
         tags = "book, call, contact, calendly, email, strategy, meeting"
       ),
       FaqEntity(
