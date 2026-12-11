@@ -63,21 +63,27 @@ class CatalogSafetyTest {
     val custom = builder.copy(id = 101L, name = "Owner offer", directUrl = oldBooking)
     val faq = FaqEntity(101L, "Owner", "Custom?", "Custom answer", "owner")
     try {
-      val callId = Room.databaseBuilder(context, AppDatabase::class.java, name)
+      val old = Room.databaseBuilder(context, AppDatabase::class.java, name)
         .allowMainThreadQueries()
-        .build().use { old ->
-          old.productDao().insertProducts(listOf(builder.copy(directUrl = oldBooking), edited, custom))
-          old.faqDao().insertFaq(faq)
-          old.callDao().insertCall(CallEntity(
-            callerNumber = "5550100", callerName = "Test caller", summary = "Owner call",
-            transcription = "Test", customerQuestion = "Test", aiResponse = "Test"
-          ))
-        }
+        .build()
+      val callId = try {
+        old.productDao().insertProducts(listOf(builder.copy(directUrl = oldBooking), edited, custom))
+        old.faqDao().insertFaq(faq)
+        old.callDao().insertCall(CallEntity(
+          callerNumber = "5550100", callerName = "Test caller", summary = "Owner call",
+          transcription = "Test", customerQuestion = "Test", aiResponse = "Test"
+        ))
+      } finally {
+        old.close()
+      }
       repeat(2) {
-        AppDatabase.configuredBuilder(context, name).allowMainThreadQueries().build().use { reopened ->
+        val reopened = AppDatabase.configuredBuilder(context, name).allowMainThreadQueries().build()
+        try {
           assertEquals(listOf(builder, edited, custom), reopened.productDao().getAllProductsSnapshot())
           assertEquals(listOf(faq), reopened.faqDao().getAllFaqsSnapshot())
           assertEquals("Owner call", reopened.callDao().getCallById(callId)?.summary)
+        } finally {
+          reopened.close()
         }
       }
     } finally {
