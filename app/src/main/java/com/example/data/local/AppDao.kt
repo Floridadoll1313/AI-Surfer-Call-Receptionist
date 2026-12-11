@@ -84,14 +84,9 @@ interface ProductDao {
   @Query("DELETE FROM products WHERE id = :id")
   suspend fun deleteProduct(id: Long)
 
-  @Query("DELETE FROM products")
-  suspend fun deleteAllProducts()
-
   @Query("SELECT COUNT(*) FROM products")
   suspend fun getCount(): Int
 
-  @Query("SELECT * FROM products WHERE name LIKE '%Pipeline%' LIMIT 1")
-  suspend fun findOldSurfboardSample(): ProductEntity?
 }
 
 @Dao
@@ -107,9 +102,6 @@ interface FaqDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertFaq(faq: FaqEntity): Long
-
-  @Query("DELETE FROM business_faq")
-  suspend fun deleteAllFaqs()
 
   @Query("SELECT COUNT(*) FROM business_faq")
   suspend fun getCount(): Int

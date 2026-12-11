@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.CatalogLinks
 import com.example.ai.AiInstrumentTool
 import com.example.ai.AiInstrumentsEngine
 import com.example.ai.CallQueueBriefUiState
@@ -1688,7 +1689,7 @@ class OceanSurferViewModel(
         summary = "Topic: Client Wave Check Intake | Action Items: Review $recommended fit & email ${dto.contactEmail} | Sentiment: Positive (Qualified Lead)",
         transcription = "Client Portal Wave Check ($activeLineDisplay) for ${dto.businessName}. Bottleneck: $biggestBottleneck\n[Line: $activeLineId]",
         customerQuestion = "Free AI Wave Check™ Bottleneck: $biggestBottleneck",
-        aiResponse = "Recommended Path: $recommended. Strategy link: https://aisurferotd.pages.dev/wave-check",
+        aiResponse = "Recommended Path: $recommended. Strategy link: ${CatalogLinks.WAVE_CHECK}",
         escalationAlertMinutes = 10,
         escalationDeadline = System.currentTimeMillis() + 10 * 60_000L,
         isEscalated = false,
@@ -1754,13 +1755,6 @@ class OceanSurferViewModel(
     _snackbarMessage.value = "Updated connected repo to ${owner.trim()}/${repo.trim()}"
   }
 
-  fun syncProductsFromWebsite() {
-    viewModelScope.launch {
-      repository.forceSyncOfficialProducts()
-      _snackbarMessage.value = "Synced official Ocean Tide Drop AI Surfer catalog from aisurferotd.pages.dev!"
-    }
-  }
-
   fun addNewProduct(
     name: String,
     price: Double,
@@ -1768,7 +1762,7 @@ class OceanSurferViewModel(
     desc: String,
     level: String,
     ctaText: String = "Explore on Website",
-    directUrl: String = "https://aisurferotd.pages.dev",
+    directUrl: String = CatalogLinks.WEBSITE,
     slug: String = ""
   ) {
     viewModelScope.launch {
