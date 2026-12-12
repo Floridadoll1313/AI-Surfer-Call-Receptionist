@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.QuestionAnswer
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Surfing
 import androidx.compose.material3.AlertDialog
@@ -69,6 +68,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.CatalogLinks
 import com.example.ai.ReceptionistResult
 import com.example.ai.SurferAiReceptionist
 import com.example.data.local.FaqEntity
@@ -144,7 +144,7 @@ fun ProductsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
       OceanWaveHeader(
         title = "AI Products & Knowledge Hub",
-        subtitle = "Official Catalog from https://aisurferotd.pages.dev"
+        subtitle = "Built-in catalog · Visit AI SURFER for current offers"
       )
 
       SecondaryTabRow(
@@ -205,7 +205,7 @@ fun ProductsScreen(
                   Spacer(modifier = Modifier.width(10.dp))
                   Column(modifier = Modifier.weight(1f)) {
                     Text(
-                      text = "Live Catalog: aisurferotd.pages.dev",
+                      text = "Built-in AI SURFER catalog",
                       color = colors.textPrimary,
                       fontWeight = FontWeight.Bold,
                       fontSize = 13.sp
@@ -225,19 +225,8 @@ fun ProductsScreen(
                   horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                   Button(
-                    onClick = { viewModel.syncProductsFromWebsite() },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.teal),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.weight(1f)
-                  ) {
-                    Icon(imageVector = Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Sync Catalog", color = Color.White, fontSize = 11.sp)
-                  }
-
-                  Button(
                     onClick = {
-                      val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://aisurferotd.pages.dev"))
+                      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(CatalogLinks.WEBSITE))
                       try { context.startActivity(intent) } catch (e: Exception) {}
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.cardSecondary),
@@ -259,11 +248,11 @@ fun ProductsScreen(
               onAskAi = {
                 openAiPreview(
                   title = product.name,
-                  question = "Tell a prospective client what ${product.name} includes, pricing, and next steps on aisurferotd.pages.dev."
+                  question = "Tell a prospective client what ${product.name} includes, pricing, and next steps on ${CatalogLinks.WEBSITE}."
                 )
               },
               onOpenLink = { url ->
-                val targetUrl = url.ifBlank { "https://aisurferotd.pages.dev" }
+                val targetUrl = url.ifBlank { CatalogLinks.WEBSITE }
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
                 try { context.startActivity(intent) } catch (e: Exception) {}
               }
@@ -672,6 +661,7 @@ fun ProductItemCard(
             modifier = Modifier.weight(0.9f)
           ) {
             val buttonLabel = when {
+              product.directUrl.startsWith("https://aisurfer.surf/members/products/") -> "Member details (sign in)"
               product.ctaText.isNotBlank() -> product.ctaText
               product.price == 0.0 -> "Start Free"
               product.directUrl.contains("stripe") -> "Buy ($${"%.0f".format(product.price)})"

@@ -184,10 +184,6 @@ class AppRepository(private val database: AppDatabase) {
     return faqDao.insertFaq(faq)
   }
 
-  suspend fun forceSyncOfficialProducts() {
-    AppDatabase.forceSyncOfficialProducts(database)
-  }
-
   suspend fun getProductsSnapshot(): List<ProductEntity> {
     val stored = productDao.getAllProductsSnapshot()
     return stored.ifEmpty { AppDatabase.initialProducts }

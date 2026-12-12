@@ -64,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.CatalogLinks
 import com.example.ai.AiInstrumentTool
 import com.example.ai.GeminiAdvisorUiState
 import com.example.ui.OceanSurferViewModel
@@ -526,7 +527,7 @@ fun ClientHubScreen(
             OutlinedButton(
               onClick = {
                 try {
-                  context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://calendly.com/oceantidedrop/new-meeting")))
+                  context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CatalogLinks.CONSULTATION)))
                 } catch (_: Exception) {}
               },
               border = BorderStroke(1.dp, colors.turquoise),
@@ -555,16 +556,16 @@ fun ClientHubScreen(
           OutlinedButton(
             onClick = {
               try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aisurferotd.pages.dev")))
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CatalogLinks.WEBSITE)))
               } catch (_: Exception) {}
             },
             border = BorderStroke(1.dp, colors.cyan),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().testTag("client_open_website_button")
           ) {
-            Icon(Icons.Default.OpenInBrowser, contentDescription = "Open aisurferotd.pages.dev", tint = colors.cyan, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.OpenInBrowser, contentDescription = "Open AI SURFER website", tint = colors.cyan, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Visit https://aisurferotd.pages.dev", color = colors.cyan, fontSize = 12.sp)
+            Text("Visit ${CatalogLinks.WEBSITE}", color = colors.cyan, fontSize = 12.sp)
           }
         }
       }
