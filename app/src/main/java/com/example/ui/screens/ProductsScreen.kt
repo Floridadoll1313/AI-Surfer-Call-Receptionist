@@ -69,6 +69,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.CatalogLinks
+import com.example.VerifiedOfferQuotes
 import com.example.ai.ReceptionistResult
 import com.example.ai.SurferAiReceptionist
 import com.example.data.local.FaqEntity
@@ -603,7 +604,7 @@ fun ProductItemCard(
             fontSize = 15.sp
           )
           Text(
-            text = "${product.category} • ${product.surfLevel}",
+            text = if (VerifiedOfferQuotes.amount(product.slug) != null) "Official offer · verify scope" else "Owner-entered catalog item",
             color = colors.cyan,
             fontSize = 11.sp
           )
@@ -614,10 +615,10 @@ fun ProductItemCard(
           color = colors.card,
           border = androidx.compose.foundation.BorderStroke(1.dp, colors.turquoise.copy(alpha = 0.5f))
         ) {
-          val priceText = if (product.price == 0.0) "FREE" else "$${"%.0f".format(product.price)}"
+          val priceText = VerifiedOfferQuotes.amount(product.slug) ?: "Verify price"
           Text(
             text = priceText,
-            color = if (product.price == 0.0) colors.seaGreen else colors.turquoise,
+            color = if (priceText == "Free") colors.seaGreen else colors.turquoise,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 15.sp,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -628,7 +629,7 @@ fun ProductItemCard(
       Spacer(modifier = Modifier.height(8.dp))
 
       Text(
-        text = product.description,
+        text = if (VerifiedOfferQuotes.amount(product.slug) != null) "Verify current scope on the official website." else product.description,
         color = colors.textSecondary,
         fontSize = 12.sp,
         lineHeight = 16.sp
@@ -654,20 +655,13 @@ fun ProductItemCard(
 
         if (product.directUrl.isNotBlank()) {
           Button(
-            onClick = { onOpenLink(product.directUrl) },
+            onClick = { onOpenLink(CatalogLinks.WEBSITE) },
             colors = ButtonDefaults.buttonColors(containerColor = colors.teal),
             shape = RoundedCornerShape(8.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 6.dp),
             modifier = Modifier.weight(0.9f)
           ) {
-            val buttonLabel = when {
-              product.directUrl.startsWith("https://aisurfer.surf/members/products/") -> "Member details (sign in)"
-              product.ctaText.isNotBlank() -> product.ctaText
-              product.price == 0.0 -> "Start Free"
-              product.directUrl.contains("stripe") -> "Buy ($${"%.0f".format(product.price)})"
-              product.directUrl.contains("calendly") -> "Book Call"
-              else -> "Website"
-            }
+            val buttonLabel = "View official offers"
             Icon(imageVector = Icons.Default.OpenInBrowser, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(4.dp))
             Text(buttonLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -715,7 +709,7 @@ fun FaqItemCard(
       Spacer(modifier = Modifier.height(6.dp))
 
       Text(
-        text = faq.answer,
+        text = if (faq.category.contains("pricing", ignoreCase = true) || faq.category.contains("Wave Starter", ignoreCase = true)) VerifiedOfferQuotes.summary() else faq.answer,
         color = colors.textSecondary,
         fontSize = 12.sp,
         lineHeight = 17.sp

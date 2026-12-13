@@ -27,24 +27,20 @@ android {
       keyAlias = "androiddebugkey"
       keyPassword = "android"
     }
-    create("release") {
-      storeFile = file("../debug.keystore")
-      storePassword = "android"
-      keyAlias = "androiddebugkey"
-      keyPassword = "android"
-    }
   }
 
   buildTypes {
     release {
       isMinifyEnabled = false
-      signingConfig = signingConfigs.getByName("release")
+      signingConfig = null // Offline owner-controlled signing only.
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
     debug {
       signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
+
+  sourceSets.getByName("main").java.srcDir("../shared/src/main/java")
 
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17

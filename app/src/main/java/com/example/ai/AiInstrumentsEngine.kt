@@ -93,7 +93,7 @@ object AiInstrumentsEngine {
       modelName = "gemini-3.8-flash",
       systemInstruction = content {
         text(
-          "You are Kai, Senior AI Copilot for Ocean Tide Drop AI Surfer (https://aisurferotd.pages.dev). " +
+          "You are Kai, Senior AI Copilot for Ocean Tide Drop AI Surfer (https://aisurfer.surf). " +
             "Help business owners with AI automation, call handling, sales scripting, AEO visibility, and client delivery. " +
             "Keep answers concise, actionable, and tailored to Ocean Tide Drop products."
         )
@@ -335,9 +335,7 @@ object AiInstrumentsEngine {
     if (!ensureFirebaseReady(context)) {
       return PitchBriefUiState.Error("Firebase AI Logic is not initialized yet.")
     }
-    val catalog = products.take(10).joinToString("\n") {
-      "- ${it.name} ($${it.price.toInt()}): ${it.description}"
-    }
+    val catalog = com.example.VerifiedOfferQuotes.summary()
     val prompt = """
       Build a structured Ocean Tide Drop AI Surfer sales pitch & follow-up email.
       Prospect / Industry: "$prospectBusiness"
@@ -363,7 +361,7 @@ object AiInstrumentsEngine {
       PitchBriefUiState.Success(
         SalesPitchBrief(
           headline = json.optString("headline", "Ride the AI Wave"),
-          recommendedOffer = json.optString("recommendedOffer", "Wave Starter™ Sprint ($497)"),
+          recommendedOffer = json.optString("recommendedOffer", "Verify scope with AI SURFER"),
           talkingPoints = points,
           objectionReply = json.optString("objectionReply", ""),
           emailSubject = json.optString("emailSubject", "AI Gameplan for $prospectBusiness"),
