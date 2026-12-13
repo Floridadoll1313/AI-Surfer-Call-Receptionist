@@ -69,6 +69,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.CatalogLinks
+import com.example.CatalogPresentation
 import com.example.VerifiedOfferQuotes
 import com.example.ai.ReceptionistResult
 import com.example.ai.SurferAiReceptionist
@@ -253,7 +254,7 @@ fun ProductsScreen(
                 )
               },
               onOpenLink = { url ->
-                val targetUrl = url.ifBlank { CatalogLinks.WEBSITE }
+                val targetUrl = CatalogPresentation.safeLink(url) ?: CatalogLinks.WEBSITE
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
                 try { context.startActivity(intent) } catch (e: Exception) {}
               }
@@ -615,7 +616,7 @@ fun ProductItemCard(
           color = colors.card,
           border = androidx.compose.foundation.BorderStroke(1.dp, colors.turquoise.copy(alpha = 0.5f))
         ) {
-          val priceText = VerifiedOfferQuotes.amount(product.slug) ?: "Verify price"
+          val priceText = CatalogPresentation.price(product)
           Text(
             text = priceText,
             color = if (priceText == "Free") colors.seaGreen else colors.turquoise,
@@ -653,15 +654,16 @@ fun ProductItemCard(
           Text("Test AI on Product", color = colors.cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
 
-        if (product.directUrl.isNotBlank()) {
+        val target = CatalogPresentation.safeLink(product.directUrl)
+        if (target != null) {
           Button(
-            onClick = { onOpenLink(CatalogLinks.WEBSITE) },
+            onClick = { onOpenLink(target) },
             colors = ButtonDefaults.buttonColors(containerColor = colors.teal),
             shape = RoundedCornerShape(8.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 6.dp),
             modifier = Modifier.weight(0.9f)
           ) {
-            val buttonLabel = "View official offers"
+            val buttonLabel = CatalogPresentation.linkLabel(target)
             Icon(imageVector = Icons.Default.OpenInBrowser, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(4.dp))
             Text(buttonLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -709,7 +711,7 @@ fun FaqItemCard(
       Spacer(modifier = Modifier.height(6.dp))
 
       Text(
-        text = if (faq.category.contains("pricing", ignoreCase = true) || faq.category.contains("Wave Starter", ignoreCase = true)) VerifiedOfferQuotes.summary() else faq.answer,
+        text = CatalogPresentation.faqAnswer(faq),
         color = colors.textSecondary,
         fontSize = 12.sp,
         lineHeight = 17.sp

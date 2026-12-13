@@ -1,6 +1,7 @@
 package com.example.ai
 
 import com.example.CatalogLinks
+import com.example.CatalogPresentation
 import com.example.VerifiedOfferQuotes
 import com.example.data.local.FaqEntity
 import com.example.data.local.ProductEntity
@@ -59,9 +60,19 @@ You must answer ALL business questions and ALL product questions thoroughly and 
     returningContext: String = "",
     useOpenAi: Boolean = true
   ): ReceptionistResult {
-    VerifiedOfferQuotes.answer(question)?.let { answer ->
-      val cls = classifyCallerIntent(question)
-      return ReceptionistResult(answer, generateSummary(callerName, question, answer, cls), cls.urgency, cls.topic, cls.isImmediate, cls.reason)
+    val cls = classifyCallerIntent(question)
+    val custom = CatalogPresentation.customProduct(question, products)
+    val officialQuote = VerifiedOfferQuotes.answer(question)
+    val exactFaq = CatalogPresentation.normalFaq(question, faqs)
+    val localAnswer = when {
+      cls.isImmediate && cls.topic != "ENTERPRISE_AI" -> null
+      custom != null -> CatalogPresentation.customAnswer(custom)
+      officialQuote != null -> officialQuote
+      exactFaq != null -> exactFaq.answer
+      else -> null
+    }
+    if (localAnswer != null) {
+      return ReceptionistResult(localAnswer, generateSummary(callerName, question, localAnswer, cls), cls.urgency, cls.topic, cls.isImmediate, cls.reason)
     }
     // 1. Try ChatGPT if enabled and configured via override or AI Studio Secrets (BuildConfig.OPENAI_API_KEY)
     val effectiveOpenAiKey = OpenAiClient.resolveEffectiveApiKey(openAiApiKey, useOpenAi)
@@ -228,7 +239,7 @@ Respond in valid JSON with exact keys:
         "For current offer details, visit ${CatalogLinks.WEBSITE}."
       }
       matchedFaq != null -> {
-        "For current business information, visit ${CatalogLinks.WEBSITE}."
+        CatalogPresentation.faqAnswer(matchedFaq)
       }
       q.contains("price") || q.contains("cost") || q.contains("how much") || q.contains("pricing") || q.contains("package") -> {
         VerifiedOfferQuotes.summary()
