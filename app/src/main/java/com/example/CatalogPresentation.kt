@@ -37,11 +37,14 @@ internal object CatalogPresentation {
   fun faqAnswer(faq: FaqEntity): String =
     if (isPricingFaq(faq)) VerifiedOfferQuotes.summary() else faq.answer
 
+  fun exactNormalFaq(question: String, faqs: List<FaqEntity>): FaqEntity? =
+    faqs.firstOrNull { !isPricingFaq(it) && it.question.isNotBlank() && it.question.trim().equals(question.trim(), ignoreCase = true) }
+
   fun normalFaq(question: String, faqs: List<FaqEntity>): FaqEntity? {
     val q = question.trim().lowercase(Locale.ROOT)
     if (q.isBlank()) return null
     val eligible = faqs.filterNot { isPricingFaq(it) }
-    return eligible.firstOrNull { it.question.trim().equals(question.trim(), ignoreCase = true) }
+    return exactNormalFaq(question, eligible)
       ?: eligible.firstOrNull { faq ->
         faq.tags.split(",").map { it.trim().lowercase(Locale.ROOT) }
           .filter { it.length >= 3 }.any { q.contains(it) } ||

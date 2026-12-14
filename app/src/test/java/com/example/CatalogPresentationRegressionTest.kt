@@ -38,6 +38,24 @@ class CatalogPresentationRegressionTest {
     assertTrue(quote.responseText.contains("$123.45"))
     assertTrue(quote.responseText.contains(custom.directUrl))
   }
+  @Test fun officialNameCannotBeOverriddenByCustomProduct() = runBlocking {
+    val conflict = custom.copy(name="Sales Rider", price=1.0)
+    val result = SurferAiReceptionist.processCallerQuestion("Test","","How much is Sales Rider?",listOf(conflict),emptyList(),useOpenAi=false)
+    assertTrue(result.responseText.contains("$1,497"))
+    assertFalse(result.responseText.contains("$1.00"))
+  }
+  @Test fun urgentRequestTakesPriorityOverCatalog() = runBlocking {
+    val result = SurferAiReceptionist.processCallerQuestion("Test","","Urgent refund for Owner Training",listOf(custom),emptyList(),useOpenAi=false)
+    assertTrue(result.requiresImmediateEscalation)
+    assertEquals("URGENT_VIP", result.urgency)
+    assertTrue(result.responseText.contains("has not been confirmed"))
+    assertFalse(result.responseText.contains(custom.directUrl))
+  }
+  @Test fun exactNonPriceFaqPreservesUsefulAnswer() = runBlocking {
+    val faq = FaqEntity(903L,"General","Where is Sales Rider documentation?","See the member documentation.", "documentation")
+    val result = SurferAiReceptionist.processCallerQuestion("Test","",faq.question,emptyList(),listOf(faq),useOpenAi=false)
+    assertEquals(faq.answer, result.responseText)
+  }
   @Test fun pricingFaqCannotOverrideOfficialPrice() {
     val faq = FaqEntity(902L,"General","What is the Sales Rider price?","$497", "sales")
     assertTrue(CatalogPresentation.faqAnswer(faq).contains("Sales Rider: $1,497"))

@@ -29,7 +29,7 @@ public final class VerifiedOfferQuotes {
     for (String[] o : OFFERS) { if (b.length()>0) b.append("; "); b.append(o[1]).append(": ").append(o[2]); }
     return b.append(TERMS).toString();
   }
-  public static String answer(String question) {
+  public static String namedAnswer(String question) {
     String q=question.toLowerCase(Locale.ROOT);
     StringBuilder b=new StringBuilder();
     for (String[] o : OFFERS) {
@@ -39,6 +39,12 @@ public final class VerifiedOfferQuotes {
       }
     }
     if (b.length()>0) { if(q.contains("lead leak")) b.append(". Free diagnostic is separate from the paid review"); return b.append(TERMS).toString(); }
+    return null;
+  }
+  public static String answer(String question) {
+    String named = namedAnswer(question);
+    if (named != null) return named;
+    String q=question.toLowerCase(Locale.ROOT);
     for(String term:new String[]{"price","pricing","cost","how much","checkout","purchase","stripe","buy","package"}) if(q.contains(term)) return summary();
     return null;
   }

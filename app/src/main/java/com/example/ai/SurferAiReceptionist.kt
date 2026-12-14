@@ -62,13 +62,18 @@ You must answer ALL business questions and ALL product questions thoroughly and 
   ): ReceptionistResult {
     val cls = classifyCallerIntent(question)
     val custom = CatalogPresentation.customProduct(question, products)
+    val namedQuote = VerifiedOfferQuotes.namedAnswer(question)
     val officialQuote = VerifiedOfferQuotes.answer(question)
-    val exactFaq = CatalogPresentation.normalFaq(question, faqs)
+    val exactFaq = CatalogPresentation.exactNormalFaq(question, faqs)
+    val matchedFaq = CatalogPresentation.normalFaq(question, faqs)
     val localAnswer = when {
-      cls.isImmediate && cls.topic != "ENTERPRISE_AI" -> null
+      cls.isImmediate && cls.topic != "ENTERPRISE_AI" ->
+        "I understand this needs a person. I'm flagging this request for priority crew review. Delivery of the alert has not been confirmed. You can also contact oceantidedropservice@gmail.com."
+      exactFaq != null -> exactFaq.answer
+      namedQuote != null -> namedQuote
       custom != null -> CatalogPresentation.customAnswer(custom)
       officialQuote != null -> officialQuote
-      exactFaq != null -> exactFaq.answer
+      matchedFaq != null -> matchedFaq.answer
       else -> null
     }
     if (localAnswer != null) {
@@ -230,8 +235,8 @@ Respond in valid JSON with exact keys:
 
     // Check specific FAQ queries
     val matchedFaq = faqs.firstOrNull { faq ->
-      val keywords = faq.tags.split(",").map { it.trim().lowercase() }
-      keywords.any { q.contains(it) } || q.contains(faq.category.lowercase())
+      val keywords = faq.tags.split(",").map { it.trim().lowercase() }.filter { it.length >= 3 }
+      keywords.any { q.contains(it) } || (faq.category.isNotBlank() && q.contains(faq.category.lowercase()))
     }
 
     val coreResponseText = when {
@@ -257,7 +262,7 @@ Respond in valid JSON with exact keys:
         "Aloha! Ocean Tide Drop AI Surfer operates full digital AI client implementations Monday through Saturday, while our AI Receptionist monitors your cell phone calls 24/7 so your business never misses an opportunity."
       }
       q.contains("emergency") || q.contains("urgent") || q.contains("asap") || q.contains("escalat") -> {
-        "Understood, $callerName! I've marked your call as URGENT ESCALATION. Our founders and lead engineers at Ocean Tide Drop AI Surfer have been notified via our priority dispatch alert. We're on it!"
+        "Understood, $callerName! I've marked your call as URGENT ESCALATION. Delivery of a crew alert has not been confirmed. You can also contact oceantidedropservice@gmail.com."
       }
       q.contains("github") || q.contains("repo") || q.contains("repository") || q.contains("code") || q.contains("aisurfer") -> {
         "Aloha $callerName! Our official GitHub connected repository is otdaisurfer/AISurfer- (https://github.com/otdaisurfer/AISurfer-), powering our production web presence at ${CatalogLinks.WEBSITE}!"
