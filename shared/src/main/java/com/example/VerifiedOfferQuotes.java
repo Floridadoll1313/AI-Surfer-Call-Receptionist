@@ -1,5 +1,6 @@
 package com.example;
 import java.util.Locale;
+import java.util.StringJoiner;
 public final class VerifiedOfferQuotes {
   private VerifiedOfferQuotes() {}
   private static final String[][] OFFERS = {
@@ -25,21 +26,25 @@ public final class VerifiedOfferQuotes {
     return null;
   }
   public static String summary() {
-    StringBuilder b = new StringBuilder();
-    for (String[] o : OFFERS) { if (b.length()>0) b.append("; "); b.append(o[1]).append(": ").append(o[2]); }
-    return b.append(TERMS).toString();
+    StringJoiner quotes = new StringJoiner("; ");
+    for (String[] o : OFFERS) {
+      quotes.add(o[1] + ": " + o[2]);
+    }
+    return quotes.toString() + TERMS;
   }
   public static String namedAnswer(String question) {
-    String q=question.toLowerCase(Locale.ROOT);
-    StringBuilder b=new StringBuilder();
+    String q = question.toLowerCase(Locale.ROOT);
+    StringJoiner quotes = new StringJoiner("; ");
     for (String[] o : OFFERS) {
       if (q.contains(o[1].toLowerCase(Locale.ROOT)) || (o[0].equals("wave-check") && q.contains("wave check")) || (o[0].equals("ai-lead-leak-finder") && q.contains("lead leak"))) {
-        if (b.length()>0) b.append("; ");
-        b.append(o[1]).append(": ").append(o[2]);
+        quotes.add(o[1] + ": " + o[2]);
       }
     }
-    if (b.length()>0) { if(q.contains("lead leak")) b.append(". Free diagnostic is separate from the paid review"); return b.append(TERMS).toString(); }
-    return null;
+    if (quotes.length() == 0) {
+      return null;
+    }
+    String note = q.contains("lead leak") ? ". Free diagnostic is separate from the paid review" : "";
+    return quotes.toString() + note + TERMS;
   }
   public static String answer(String question) {
     String named = namedAnswer(question);
