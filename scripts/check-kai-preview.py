@@ -26,6 +26,8 @@ def validate_manifest(xml_text):
     require(len(apps) == 1, "Expected exactly one application")
     app = apps[0]
     require(app.get(NS + "allowBackup") == "false", "Backup must be disabled")
+    require(app.get(NS + "usesCleartextTraffic") == "false",
+            "Cleartext traffic must be explicitly disabled")
     require(app.get(NS + "name") in (None, "android.app.Application"),
             "Unexpected application class")
     require(not any(app.findall(tag) for tag in
