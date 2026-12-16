@@ -54,8 +54,15 @@ jobs:
           fi
           printf '{"project_info":{"project_number":"1234567890","project_id":"demo-receptionist-ci"},"client":[{"client_info":{"mobilesdk_app_id":"1:1234567890:android:0123456789abcdef","android_client_info":{"package_name":"%s"}},"oauth_client":[{"client_id":"1234567890-demo-ci.apps.googleusercontent.com","client_type":3}],"api_key":[{"current_key":"offline-ci-placeholder"}]}],"configuration_version":"1"}\n' "$application_id" > app/google-services.json
           gradle --stacktrace :app:assembleDebug :app:testDebugUnitTest :app:assembleRelease :preview:assembleDebug
+          gradle --stacktrace :app:createDebugUnitTestCoverageReport
+          python3 scripts/check-kai-coverage.py app/build/reports/coverage/test/debug
           python3 -m unittest discover -s scripts -p 'test_check_kai_preview.py'
           python3 scripts/check-kai-preview.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kai-jvm-coverage
+          path: app/build/reports/coverage/test/debug/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: kai-offline-preview-review-only
