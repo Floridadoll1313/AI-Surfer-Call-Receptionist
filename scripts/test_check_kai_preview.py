@@ -10,7 +10,7 @@ spec.loader.exec_module(checker)
 
 VALID = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
  package="com.aistudio.oceansurfer.kxmvqp.preview">
- <application android:allowBackup="false">
+ <application android:allowBackup="false" android:usesCleartextTraffic="false">
  <activity android:name="com.example.preview.PreviewActivity" android:exported="true"/>
  </application></manifest>"""
 
@@ -31,6 +31,15 @@ class PreviewIsolationTests(unittest.TestCase):
     def test_reject_backup(self):
         with self.assertRaises(ValueError):
             checker.validate_manifest(VALID.replace('allowBackup="false"', 'allowBackup="true"'))
+
+    def test_reject_cleartext_enabled(self):
+        with self.assertRaisesRegex(ValueError, "Cleartext traffic"):
+            checker.validate_manifest(VALID.replace('usesCleartextTraffic="false"',
+                                                     'usesCleartextTraffic="true"'))
+
+    def test_reject_cleartext_missing(self):
+        with self.assertRaisesRegex(ValueError, "Cleartext traffic"):
+            checker.validate_manifest(VALID.replace(' android:usesCleartextTraffic="false"', ''))
 
     def test_reject_provider(self):
         with self.assertRaises(ValueError):
