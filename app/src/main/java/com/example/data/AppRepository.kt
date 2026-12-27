@@ -32,6 +32,15 @@ class AppRepository(private val database: AppDatabase) {
     return callDao.insertCall(call)
   }
 
+  suspend fun saveReviewEvent(call: CallEntity): CallEntity {
+    require(call.source == "simulation" || call.source == "owner-test")
+    callDao.insertReviewEvent(call)
+    val stored = requireNotNull(callDao.getCallByEventId(call.eventId))
+    require(stored.source == call.source && stored.customerQuestion == call.customerQuestion &&
+      stored.callerNumber == call.callerNumber) { "Event ID already used with different input" }
+    return stored
+  }
+
   suspend fun insertCalls(calls: List<CallEntity>) {
     callDao.insertCalls(calls)
   }
@@ -59,28 +68,25 @@ class AppRepository(private val database: AppDatabase) {
     var updated = 0
     val newlyArrived = mutableListOf<CallEntity>()
     for (remote in remoteCalls) {
+      if (remote.source != "owner-test" || remote.eventId.isBlank()) continue
       val match = localCalls.firstOrNull { local ->
-        local.id == remote.id ||
-          (ReturningCallerMatcher.normalizePhone(local.callerNumber) == ReturningCallerMatcher.normalizePhone(remote.callerNumber) &&
-            kotlin.math.abs(local.timestamp - remote.timestamp) < 5_000L)
+        local.source == "owner-test" && local.eventId == remote.eventId
       }
       if (match != null) {
         if (match.status != remote.status || !match.supabaseSynced || match.isEscalated != remote.isEscalated || match.receivingLine != remote.receivingLine) {
-          callDao.updateCall(
-            match.copy(
-              status = remote.status,
-              isEscalated = remote.isEscalated,
-              escalationNotes = remote.escalationNotes.ifBlank { match.escalationNotes },
-              receivingLine = remote.receivingLine.ifBlank { match.receivingLine },
-              supabaseSynced = true
-            )
+          callDao.updateRemoteReviewFields(
+            match.id, remote.status, remote.isEscalated,
+            remote.escalationNotes.ifBlank { match.escalationNotes },
+            remote.receivingLine.ifBlank { match.receivingLine }
           )
           updated++
         }
       } else {
-        val insertedId = callDao.insertCall(remote.copy(supabaseSynced = true))
-        newlyArrived.add(remote.copy(id = insertedId, supabaseSynced = true))
-        updated++
+        val insertedId = callDao.insertReviewEvent(remote.copy(id = 0L, supabaseSynced = true))
+        if (insertedId != -1L) {
+          newlyArrived.add(remote.copy(id = insertedId, supabaseSynced = true))
+          updated++
+        }
       }
     }
     return RemoteSyncReconcileResult(updated, newlyArrived)
@@ -91,7 +97,7 @@ class AppRepository(private val database: AppDatabase) {
   }
 
   suspend fun findReturningCallerContext(phoneNumber: String): ReturningCallerContext {
-    val calls = callDao.getAllCallsSnapshot()
+    val calls = callDao.getAllCallsSnapshot().filter { it.source == "live" }
     val leads = waveAuditLeadDao.getAllLeadsSnapshot()
     return ReturningCallerMatcher.match(phoneNumber, calls, leads)
   }
@@ -129,15 +135,18 @@ class AppRepository(private val database: AppDatabase) {
     webhookUrl: String = IntegrationPrefsStore.loadEscalationConfig(context).webhookUrl,
     isManualEscalation: Boolean = false
   ): CallEntity {
-    val updatedCall = call.copy(
+    // Quarantined, local-review and test records never send customer alerts.
+    if (call.source != "live" && call.source != "owner-test") return call
+    val reloaded = callDao.getCallById(call.id) ?: return call
+    val updatedCall = reloaded.copy(
       status = "ESCALATED",
       isEscalated = true,
       escalatedAt = System.currentTimeMillis(),
       escalationNotes = reason,
       supabaseSynced = false
     )
-    callDao.updateCall(updatedCall)
-    if (sendNotification) {
+    callDao.updateEscalationFields(updatedCall.id, updatedCall.escalatedAt, reason)
+    if (sendNotification && call.source == "live" && callDao.claimLocalNotification(call.id) == 1) {
       CallEscalationManager.triggerEscalationAlert(
         context = context,
         call = updatedCall,
@@ -146,22 +155,21 @@ class AppRepository(private val database: AppDatabase) {
         isManualEscalation = isManualEscalation
       )
     }
-    if (webhookUrl.isNotBlank()) {
-      EscalationWebhookDispatcher.dispatch(
-        webhookUrl = webhookUrl,
-        call = updatedCall,
-        reason = reason,
-        targetEmail = targetEmail
-      )
+    // In the isolated candidate external destinations are disabled. Only a dedicated
+    // synthetic loopback test may reserve a persisted event; unknown results aren't replayed.
+    if (call.source == "owner-test" && webhookUrl.isNotBlank() && callDao.claimReviewWebhook(call.id) == 1) {
+      val result = EscalationWebhookDispatcher.dispatch(webhookUrl, updatedCall, reason, targetEmail)
+      callDao.finishReviewWebhook(call.id, if (result.isSuccess) "delivered" else "unknown_reconcile")
     }
     SupabaseCallSyncWorker.enqueueImmediateSync(context)
-    return updatedCall
+    return callDao.getCallById(call.id) ?: updatedCall
   }
 
   suspend fun checkOverdueEscalations(context: Context): List<CallEntity> {
     val currentTime = System.currentTimeMillis()
     val overdue = callDao.getCallsNeedingEscalation(currentTime)
     val cfg = IntegrationPrefsStore.loadEscalationConfig(context)
+    if (!cfg.isEnabled) return emptyList()
     for (call in overdue) {
       escalateCallNow(
         context = context,

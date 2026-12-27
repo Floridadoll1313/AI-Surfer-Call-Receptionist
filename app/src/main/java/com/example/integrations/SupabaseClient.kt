@@ -30,6 +30,8 @@ sealed interface SupabaseConnectionState {
 @JsonClass(generateAdapter = true)
 data class SupabaseCallRecordDto(
   val id: Long? = null,
+  @Json(name = "event_id") val eventId: String? = null,
+  @Json(name = "source") val source: String = "legacy-unverified",
   @Json(name = "caller_number") val callerNumber: String = "",
   @Json(name = "caller_name") val callerName: String = "Ocean Caller",
   @Json(name = "call_timestamp") val callTimestamp: String? = null,
@@ -55,6 +57,7 @@ data class SupabaseCallPatchDto(
 
 @JsonClass(generateAdapter = true)
 data class SupabaseWaveAuditLeadDto(
+  val id: String = java.util.UUID.randomUUID().toString(),
   @Json(name = "business_name") val businessName: String,
   @Json(name = "contact_name") val contactName: String,
   @Json(name = "contact_email") val contactEmail: String,
@@ -65,6 +68,13 @@ data class SupabaseWaveAuditLeadDto(
 )
 
 interface SupabaseRestApi {
+  @POST("rest/v1/rpc/kai_verify_test_owner")
+  suspend fun verifyTestOwner(
+    @Header("apikey") apiKey: String,
+    @Header("Authorization") bearer: String,
+    @Body args: Map<String, String> = emptyMap()
+  ): Response<Boolean>
+
   @GET("rest/v1/calls?select=*&order=id.desc&limit=50")
   suspend fun fetchCalls(
     @Header("apikey") apiKey: String,
@@ -81,7 +91,8 @@ interface SupabaseRestApi {
   suspend fun insertCall(
     @Header("apikey") apiKey: String,
     @Header("Authorization") bearer: String?,
-    @Header("Prefer") prefer: String = "return=representation",
+    @Header("Prefer") prefer: String = "resolution=merge-duplicates,return=representation",
+    @Query("on_conflict") onConflict: String = "event_id",
     @Body body: SupabaseCallRecordDto
   ): Response<List<SupabaseCallRecordDto>>
 
@@ -98,7 +109,8 @@ interface SupabaseRestApi {
   suspend fun submitWaveAuditLead(
     @Header("apikey") apiKey: String,
     @Header("Authorization") bearer: String?,
-    @Header("Prefer") prefer: String = "return=representation",
+    @Header("Prefer") prefer: String = "resolution=merge-duplicates,return=representation",
+    @Query("on_conflict") onConflict: String = "id",
     @Body body: SupabaseWaveAuditLeadDto
   ): Response<List<SupabaseWaveAuditLeadDto>>
 }
@@ -113,6 +125,9 @@ object SupabaseClient {
     }
     OkHttpClient.Builder()
       .addInterceptor(logging)
+      .followRedirects(false)
+      .followSslRedirects(false)
+      .retryOnConnectionFailure(false)
       .connectTimeout(12, TimeUnit.SECONDS)
       .readTimeout(15, TimeUnit.SECONDS)
       .build()
@@ -136,9 +151,8 @@ object SupabaseClient {
   }
 
   private fun normalizeBaseUrl(rawUrl: String): String? {
-    val trimmed = rawUrl.trim()
-    if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) return null
-    return if (trimmed.endsWith("/")) trimmed else "$trimmed/"
+    if (rawUrl.trim().trimEnd('/') != KaiTestSession.PROJECT) return null
+    return KaiTestSession.PROJECT + "/"
   }
 
   private fun buildApi(baseUrl: String): SupabaseRestApi {
@@ -148,6 +162,14 @@ object SupabaseClient {
       .addConverterFactory(MoshiConverterFactory.create())
       .build()
       .create(SupabaseRestApi::class.java)
+  }
+
+  private suspend fun requireVerifiedOwner(api: SupabaseRestApi, config: SupabaseConfig): String {
+    val bearer = KaiTestSession.bearer(config) ?: throw IllegalStateException("Owner test sign-in required")
+    val verification = api.verifyTestOwner(config.anonKey.trim(), bearer)
+    if (!verification.isSuccessful || verification.body() != true)
+      throw IllegalStateException("Test owner access not confirmed")
+    return bearer
   }
 
   suspend fun testConnection(config: SupabaseConfig): SupabaseConnectionState {
@@ -163,13 +185,13 @@ object SupabaseClient {
       val key = config.anonKey.trim()
       val response = api.pingCallsTable(
         apiKey = key,
-        bearer = resolveBearerHeader(key)
+        bearer = requireVerifiedOwner(api, config)
       )
       val elapsed = System.currentTimeMillis() - start
       if (response.isSuccessful) {
         SupabaseConnectionState.Connected(
           latencyMs = elapsed,
-          message = "PostgREST HTTP ${response.code()} connected to ${baseUrl.removeSuffix("/")}"
+          message = "Test owner verified; calls ping HTTP ${response.code()} (not a delivery receipt)"
         )
       } else {
         SupabaseConnectionState.Error(
@@ -194,18 +216,20 @@ object SupabaseClient {
       val key = config.anonKey.trim()
       val response = api.fetchCalls(
         apiKey = key,
-        bearer = resolveBearerHeader(key)
+        bearer = requireVerifiedOwner(api, config)
       )
       if (!response.isSuccessful) {
         return Result.failure(IllegalStateException("HTTP ${response.code()} from Supabase PostgREST"))
       }
-      val rows = response.body().orEmpty().map { dto ->
+      val rows = response.body().orEmpty().filter { it.source == "owner-test" && !it.eventId.isNullOrBlank() }.map { dto ->
         val parsedTs = parseIsoTimestamp(dto.callTimestamp) ?: System.currentTimeMillis()
         val deadline = parsedTs + (dto.escalationAlertMinutes.coerceAtLeast(1) * 60_000L)
         val rawTranscript = dto.transcription ?: ""
         val parsedLine = extractReceivingLine(rawTranscript)
         CallEntity(
-          id = dto.id ?: 0L,
+          id = 0L, // Remote IDs are not Room primary keys.
+          eventId = requireNotNull(dto.eventId),
+          source = "owner-test",
           callerNumber = dto.callerNumber.ifBlank { "Private / Hidden Number" },
           callerName = dto.callerName.ifBlank { "Incoming Caller" },
           timestamp = parsedTs,
@@ -254,6 +278,8 @@ object SupabaseClient {
   }
 
   suspend fun syncCallRecord(config: SupabaseConfig, call: CallEntity): Result<Unit> {
+    if (call.source != "owner-test" || call.eventId.isBlank() || !Regex("^\\+1 202-555-01[0-9]{2}$").matches(call.callerNumber))
+      return Result.failure(IllegalStateException("Only explicitly labeled owner test events may sync"))
     val baseUrl = normalizeBaseUrl(config.projectUrl)
       ?: return Result.failure(IllegalArgumentException("Invalid Supabase URL"))
     if (config.anonKey.isBlank()) {
@@ -263,6 +289,8 @@ object SupabaseClient {
       val api = buildApi(baseUrl)
       val key = config.anonKey.trim()
       val dto = SupabaseCallRecordDto(
+        eventId = call.eventId,
+        source = call.source,
         callerNumber = call.callerNumber,
         callerName = call.callerName,
         callTimestamp = formatIsoTimestamp(call.timestamp),
@@ -281,7 +309,7 @@ object SupabaseClient {
       )
       val resp = api.insertCall(
         apiKey = key,
-        bearer = resolveBearerHeader(key),
+        bearer = requireVerifiedOwner(api, config),
         body = dto
       )
       if (resp.isSuccessful) Result.success(Unit)
@@ -297,15 +325,15 @@ object SupabaseClient {
   ): Result<Unit> {
     val baseUrl = normalizeBaseUrl(config.projectUrl)
       ?: return Result.failure(IllegalArgumentException("Invalid Supabase URL"))
-    if (config.anonKey.isBlank()) {
-      return Result.failure(IllegalArgumentException("Missing Supabase publishable/anon key"))
-    }
+    if (!lead.contactEmail.endsWith("@example.invalid", ignoreCase = true))
+      return Result.failure(IllegalStateException("Review lead requires a fictional email"))
+    if (config.anonKey.isBlank()) return Result.failure(IllegalArgumentException("Missing public key"))
     return try {
       val api = buildApi(baseUrl)
       val key = config.anonKey.trim()
       val resp = api.submitWaveAuditLead(
         apiKey = key,
-        bearer = resolveBearerHeader(key),
+        bearer = requireVerifiedOwner(api, config),
         body = lead
       )
       if (resp.isSuccessful) Result.success(Unit)

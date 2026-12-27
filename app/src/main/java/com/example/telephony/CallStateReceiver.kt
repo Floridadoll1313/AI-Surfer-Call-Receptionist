@@ -284,30 +284,17 @@ class CallStateReceiver : BroadcastReceiver() {
         escalationNotes = if (shouldEscalate) {
           aiResult.escalationReason.ifBlank { "AI flagged real call on $activeLineDisplay for escalation." }
         } else "",
-        receivingLine = activeLineId
+        receivingLine = activeLineId,
+        source = "live"
       )
 
-      // Step 2: Save the Gemini-summarized call to Supabase BEFORE/WITH local persistence
-      val supabaseConfig = IntegrationPrefsStore.loadSupabaseConfig(context)
-      val supabaseResult = supabaseSaver(supabaseConfig, unsavedCall)
-      val syncNote = if (supabaseResult.isSuccess) {
-        "Synced to Supabase public.calls"
-      } else {
-        "Queued locally (Supabase sync note: ${supabaseResult.exceptionOrNull()?.localizedMessage ?: "offline"})"
-      }
-
+      // Record once before any alert. No live phone records are sent to the test project.
       val persistedEntity = unsavedCall.copy(
-        transcription = "${unsavedCall.transcription}\n[$syncNote]",
-        supabaseSynced = supabaseResult.isSuccess
+        transcription = "${unsavedCall.transcription}\n[Live call retained locally in review build]",
+        supabaseSynced = false
       )
-
-      // Step 3: Persist locally in Room so Dashboard updates immediately
       val insertedId = repository.insertCall(persistedEntity)
       val savedCall = persistedEntity.copy(id = insertedId)
-
-      if (!supabaseResult.isSuccess && supabaseConfig.autoSyncCalls) {
-        SupabaseCallSyncWorker.enqueueImmediateSync(context)
-      }
 
       if (shouldEscalate && escalationConfig.isEnabled) {
         val sendNotification = escalationConfig.alertChannel != com.example.integrations.EscalationAlertChannel.EMAIL

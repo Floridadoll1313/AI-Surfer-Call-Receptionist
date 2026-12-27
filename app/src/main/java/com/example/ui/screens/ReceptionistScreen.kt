@@ -140,6 +140,10 @@ fun ReceptionistScreen(
 
   var testQuestion by remember { mutableStateOf("") }
   var testResult by remember { mutableStateOf<ReceptionistResult?>(null) }
+  var reviewEventId by remember { mutableStateOf("") }
+  var reviewQuestion by remember { mutableStateOf("") }
+  var reviewSaved by remember { mutableStateOf(false) }
+  var reviewSaving by remember { mutableStateOf(false) }
   var isAnsweringTest by remember { mutableStateOf(false) }
 
   var alertEmailInput by remember(escalationTriggerConfig.targetEmail) {
@@ -158,8 +162,8 @@ fun ReceptionistScreen(
     isAnsweringTest = true
     coroutineScope.launch {
       val result = SurferAiReceptionist.processCallerQuestion(
-        callerName = "Knowledge Preview",
-        callerNumber = "",
+        callerName = "Fictional QA Caller",
+        callerNumber = "+1 202-555-0107",
         question = qText,
         products = products,
         faqs = faqs,
@@ -168,6 +172,10 @@ fun ReceptionistScreen(
         useOpenAi = chatGptConfig.isEnabled
       )
       testResult = result
+      reviewEventId = java.util.UUID.randomUUID().toString()
+      reviewQuestion = qText
+      reviewSaved = false
+      reviewSaving = false
       isAnsweringTest = false
       viewModel.speakText(result.responseText)
     }
@@ -1039,7 +1047,7 @@ fun ReceptionistScreen(
                   )
                   Spacer(modifier = Modifier.width(6.dp))
                   Text(
-                    text = "Kai's AI Answer:",
+                    text = "Kai simulation answer:",
                     color = colors.turquoise,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp
@@ -1067,6 +1075,19 @@ fun ReceptionistScreen(
                   fontSize = 13.sp,
                   lineHeight = 18.sp
                 )
+                androidx.compose.material3.TextButton(
+                  enabled = !reviewSaved && !reviewSaving,
+                  onClick = {
+                    reviewSaving = true
+                    val savingId = reviewEventId
+                    viewModel.saveReceptionistSimulation(savingId, reviewQuestion, result) { ok ->
+                      if (reviewEventId == savingId) {
+                        reviewSaved = ok
+                        reviewSaving = false
+                      }
+                    }
+                  }
+                ) { Text(if (reviewSaved) "Saved locally" else if (reviewSaving) "Saving…" else "Save fictional simulation") }
               }
             }
           }

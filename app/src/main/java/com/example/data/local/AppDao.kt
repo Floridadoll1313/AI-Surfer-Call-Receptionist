@@ -24,13 +24,34 @@ interface CallDao {
   @Query("SELECT * FROM calls ORDER BY timestamp DESC")
   suspend fun getAllCallsSnapshot(): List<CallEntity>
 
-  @Query("SELECT * FROM calls WHERE supabaseSynced = 0 ORDER BY timestamp ASC")
+  @Query("SELECT * FROM calls WHERE source = 'owner-test' AND supabaseSynced = 0 ORDER BY timestamp ASC")
   suspend fun getUnsyncedCalls(): List<CallEntity>
+
+  @Query("SELECT * FROM calls WHERE eventId = :eventId LIMIT 1")
+  suspend fun getCallByEventId(eventId: String): CallEntity?
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertReviewEvent(call: CallEntity): Long
+
+  @Query("UPDATE calls SET status=:status, isEscalated=:escalated, escalationNotes=:notes, receivingLine=:line, supabaseSynced=1 WHERE id=:id AND source='owner-test'")
+  suspend fun updateRemoteReviewFields(id: Long, status: String, escalated: Boolean, notes: String, line: String)
+
+  @Query("UPDATE calls SET status='ESCALATED', isEscalated=1, escalatedAt=:time, escalationNotes=:reason, supabaseSynced=0 WHERE id=:id")
+  suspend fun updateEscalationFields(id: Long, time: Long, reason: String)
+
+  @Query("UPDATE calls SET notificationState = 'reserved' WHERE id = :id AND source = 'live' AND notificationState = 'not_attempted'")
+  suspend fun claimLocalNotification(id: Long): Int
+
+  @Query("UPDATE calls SET webhookState = 'sending' WHERE id = :id AND source = 'owner-test' AND webhookState = 'not_attempted'")
+  suspend fun claimReviewWebhook(id: Long): Int
+
+  @Query("UPDATE calls SET webhookState = :state WHERE id = :id AND webhookState = 'sending'")
+  suspend fun finishReviewWebhook(id: Long, state: String)
 
   @Query("UPDATE calls SET supabaseSynced = 1 WHERE id = :id")
   suspend fun markSupabaseSynced(id: Long)
 
-  @Query("SELECT * FROM calls WHERE status = 'PENDING_REVIEW' AND escalationDeadline <= :currentTime AND isEscalated = 0")
+  @Query("SELECT * FROM calls WHERE source IN ('live','owner-test') AND status = 'PENDING_REVIEW' AND escalationDeadline <= :currentTime AND isEscalated = 0")
   suspend fun getCallsNeedingEscalation(currentTime: Long): List<CallEntity>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)

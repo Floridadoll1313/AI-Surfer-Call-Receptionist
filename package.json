@@ -6,6 +6,10 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "build": "echo 'Ocean Tide Drop AI Surfer build ready'"
+    "build": "echo 'Ocean Tide Drop AI Surfer build ready'",
+    "test": "python3 -m unittest discover -s tests -v && python3 -m unittest discover -s scripts -p test_check_kai_preview.py -v"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

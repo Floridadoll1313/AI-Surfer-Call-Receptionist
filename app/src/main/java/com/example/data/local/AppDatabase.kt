@@ -15,7 +15,7 @@ import com.example.CatalogLinks
 
 @Database(
   entities = [CallEntity::class, ProductEntity::class, FaqEntity::class, WaveAuditLeadEntity::class],
-  version = 4,
+  version = 5,
   exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -34,6 +34,19 @@ abstract class AppDatabase : RoomDatabase() {
       }
     }
 
+    // Existing rows cannot be reliably distinguished from old simulations. Quarantine
+    // ALL old origins without deleting or changing the caller data. Owner review is required.
+    private val MIGRATION_4_5 = object : Migration(4, 5) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE calls ADD COLUMN source TEXT NOT NULL DEFAULT 'legacy-unverified'")
+        db.execSQL("ALTER TABLE calls ADD COLUMN eventId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE calls ADD COLUMN webhookState TEXT NOT NULL DEFAULT 'not_attempted'")
+        db.execSQL("ALTER TABLE calls ADD COLUMN notificationState TEXT NOT NULL DEFAULT 'not_attempted'")
+        db.execSQL("UPDATE calls SET eventId = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-a' || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6)))")
+        db.execSQL("CREATE UNIQUE INDEX index_calls_eventId ON calls(eventId)")
+      }
+    }
+
     fun getDatabase(context: Context): AppDatabase =
       INSTANCE ?: synchronized(this) {
         INSTANCE ?: configuredBuilder(context, "ocean_tide_surfer_database")
@@ -43,7 +56,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     internal fun configuredBuilder(context: Context, name: String): RoomDatabase.Builder<AppDatabase> =
       Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, name)
-        .addMigrations(MIGRATION_3_4)
+        .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
         .addCallback(DatabaseCallback())
 
     private class DatabaseCallback : RoomDatabase.Callback() {

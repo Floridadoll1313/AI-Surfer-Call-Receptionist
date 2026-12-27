@@ -16,6 +16,9 @@ object EscalationWebhookDispatcher {
     OkHttpClient.Builder()
       .connectTimeout(10, TimeUnit.SECONDS)
       .readTimeout(10, TimeUnit.SECONDS)
+      .followRedirects(false)
+      .followSslRedirects(false)
+      .retryOnConnectionFailure(false)
       .build()
   }
 
@@ -58,13 +61,16 @@ object EscalationWebhookDispatcher {
     targetEmail: String
   ): Result<Int> = withContext(Dispatchers.IO) {
     val endpoint = webhookUrl.trim()
-    if (!endpoint.startsWith("https://") && !endpoint.startsWith("http://")) {
+    val uri = runCatching { java.net.URI(endpoint) }.getOrNull()
+    if (call.source != "owner-test" || uri == null || uri.scheme != "http" || uri.host != "127.0.0.1" ||
+      uri.port <= 0 || uri.rawUserInfo != null || uri.rawFragment != null) {
       return@withContext Result.failure(IllegalArgumentException("Invalid webhook URL"))
     }
     return@withContext try {
       val payload = buildPayload(call, reason, targetEmail).toString()
       val req = Request.Builder()
         .url(endpoint)
+        .header("Idempotency-Key", call.eventId)
         .post(payload.toRequestBody(jsonMediaType))
         .build()
       client.newCall(req).execute().use { resp ->

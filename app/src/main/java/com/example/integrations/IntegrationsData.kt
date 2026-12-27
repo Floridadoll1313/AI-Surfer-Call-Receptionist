@@ -42,8 +42,8 @@ data class HubSpotConfig(
 data class SupabaseConfig(
   val projectUrl: String = defaultProjectUrl(),
   val anonKey: String = defaultPublishableKey(),
-  val isConnected: Boolean = true,
-  val autoSyncCalls: Boolean = true
+  val isConnected: Boolean = false,
+  val autoSyncCalls: Boolean = false
 ) {
   companion object {
     const val PLACEHOLDER_PUBLISHABLE_KEY = "VITE_SUPABASE_PUBLISHABLE_KEY_DEFAULT_VALUE"
@@ -64,12 +64,12 @@ data class SupabaseConfig(
     }
 
     fun defaultProjectUrl(): String {
-      return sanitizeProjectUrl(BuildConfig.VITE_SUPABASE_URL)
+      return DEFAULT_PROJECT_URL
     }
 
     fun defaultPublishableKey(): String {
       val raw = BuildConfig.VITE_SUPABASE_PUBLISHABLE_KEY.trim()
-      return if (raw.isBlank() || raw == PLACEHOLDER_PUBLISHABLE_KEY) "" else raw
+      return raw.takeIf { KaiTestSession.isPublicKey(it) }.orEmpty()
     }
 
     fun hasConfiguredBuildConfigKey(): Boolean = defaultPublishableKey().isNotBlank()
@@ -495,8 +495,8 @@ object IntegrationPrefsStore {
 
   fun saveSupabaseConfig(context: Context, config: SupabaseConfig) {
     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-      .putString(KEY_SUPABASE_URL, config.projectUrl)
-      .putString(KEY_SUPABASE_KEY, config.anonKey)
+      .putString(KEY_SUPABASE_URL, KaiTestSession.PROJECT)
+      .putString(KEY_SUPABASE_KEY, config.anonKey.trim().takeIf { KaiTestSession.isPublicKey(it) }.orEmpty())
       .apply()
   }
 
@@ -520,8 +520,8 @@ object IntegrationPrefsStore {
       storedKey
     }
     return SupabaseConfig(
-      projectUrl = resolvedUrl,
-      anonKey = resolvedKey,
+      projectUrl = KaiTestSession.PROJECT,
+      anonKey = resolvedKey.takeIf { KaiTestSession.isPublicKey(it) }.orEmpty(),
       isConnected = defaults.isConnected,
       autoSyncCalls = defaults.autoSyncCalls
     )
