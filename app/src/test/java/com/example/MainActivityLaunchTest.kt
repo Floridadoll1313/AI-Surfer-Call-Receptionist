@@ -1,8 +1,18 @@
 package com.example
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
+import com.example.data.local.CallEntity
+import org.robolectric.RuntimeEnvironment
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -113,6 +123,60 @@ class MainActivityLaunchTest {
     // Tap Lock Now and verify biometric lock gate re-engages immediately
     composeTestRule.onNodeWithTag("biometric_lock_now_button").performScrollTo().performClick()
     composeTestRule.onNodeWithTag("settings_biometric_gate_card").assertIsDisplayed()
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "w360dp-h640dp")
+  fun receptionistConsole_isVisibleBeforeSetupOnCompactPhone() {
+    // The question field and submit control must be reachable before scrolling.
+    composeTestRule.onNodeWithTag("receptionist_test_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("receptionist_test_submit").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("console_voice_mic_button").assertIsDisplayed()
+
+    // Phone setup stays reachable; protected speech settings still require unlock.
+    composeTestRule.onNodeWithTag("two_phone_status_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("receptionist_settings_biometric_gate_card")
+      .performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("voice_setup_card").assertDoesNotExist()
+    composeTestRule.runOnUiThread {
+      ViewModelProvider(composeTestRule.activity)[OceanSurferViewModel::class.java]
+        .onBiometricUnlockSucceeded()
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("voice_setup_card").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  @Config(sdk = [36], qualifiers = "w360dp-h640dp")
+  fun expandedAlerts_leaveProductsAndReceptionistUsableWithLargeText() {
+    RuntimeEnvironment.setFontScale(1.6f)
+    composeTestRule.activityRule.scenario.recreate()
+    val app = ApplicationProvider.getApplicationContext<OceanSurferApp>()
+    runBlocking {
+      app.database.callDao().clearAllCalls()
+      app.database.callDao().insertCalls((1..44).map { index ->
+        CallEntity(
+          callerNumber = "test-$index", callerName = "Test caller",
+          status = "ESCALATED", isEscalated = true, summary = "",
+          transcription = "", customerQuestion = "", aiResponse = ""
+        )
+      })
+    }
+
+    composeTestRule.onNodeWithTag("nav_products").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5000) {
+      composeTestRule.onAllNodesWithTag("status_bar_alert_pill").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("status_bar_alert_pill").assertIsDisplayed().assertTextContains("44")
+    composeTestRule.onNodeWithContentDescription("Expand Status Details").performSemanticsAction(SemanticsActions.OnClick)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("44 Alerts").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
+    composeTestRule.onNodeWithTag("product_item_1").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("nav_receptionist").performClick()
+    composeTestRule.onNodeWithTag("receptionist_test_input")
+      .performScrollTo().assertIsDisplayed().performTextInput("What services are available?")
   }
 
   @Test
