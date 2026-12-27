@@ -605,7 +605,7 @@ class OceanSurferViewModel(
       }
 
       val hsCfg = _hubSpotConfig.value
-      if (hsCfg.isEnabled && hsCfg.autoSyncCalls) {
+      if (hsCfg.isEnabled && hsCfg.autoSyncCalls && savedCall.source == "live") {
         val hsRes = HubSpotClient.sendCallToHubSpot(
           config = hsCfg,
           call = savedCall,
@@ -1069,6 +1069,7 @@ class OceanSurferViewModel(
     if (escCfg.alertChannel == EscalationAlertChannel.EMAIL) return
 
     for (call in newlyArrived) {
+      if (call.source != "live") continue
       val notifyKey = "${call.callerNumber}_${call.timestamp}_${call.receivingLine}"
       if (IntegrationPrefsStore.hasNotifiedRemoteCall(appContext, notifyKey)) continue
       val isFromOtherPhone = call.receivingLine != phonesCfg.activeDeviceLine.id
@@ -1129,11 +1130,7 @@ class OceanSurferViewModel(
           val firstOverdue = overdue.first()
           _activeCallAlert.value = firstOverdue
           val cfg = _escalationTriggerConfig.value
-          if (cfg.isEnabled && cfg.autoOpenEmailComposer &&
-            (cfg.alertChannel == EscalationAlertChannel.EMAIL || cfg.alertChannel == EscalationAlertChannel.BOTH)
-          ) {
-            _pendingEmailEscalation.value = firstOverdue
-          }
+          // No automatic email composer in the isolated review candidate.
         }
       }
     }
@@ -1198,9 +1195,8 @@ class OceanSurferViewModel(
     )
 
     _activeCallAlert.value = escalatedCall
-    if (sendEmail && cfg.autoOpenEmailComposer) {
-      _pendingEmailEscalation.value = escalatedCall
-    }
+    // Composer is not delivery proof; this review candidate does not open it for
+    // unreviewed or test records. External email remains approval-gated.
 
     val channelSummary = when (channel) {
       EscalationAlertChannel.NOTIFICATION -> "Push Notification"
@@ -1208,7 +1204,7 @@ class OceanSurferViewModel(
       EscalationAlertChannel.BOTH -> "Notification + Email (${cfg.targetEmail})"
     }
     val webhookTag = if (cfg.webhookUrl.isNotBlank()) " + Webhook" else ""
-    _snackbarMessage.value = "🚨 AI Escalation Alert triggered via $channelSummary$webhookTag!"
+    _snackbarMessage.value = "Owner review updated. External delivery not confirmed. Webhook state: ${escalatedCall.webhookState}"
   }
 
   fun triggerManualEscalation(call: CallEntity) {
@@ -1339,9 +1335,17 @@ class OceanSurferViewModel(
   }
 
   fun updateSupabaseConfig(projectUrl: String, anonKey: String) {
+    if (projectUrl.trim().trimEnd('/') != com.example.integrations.KaiTestSession.PROJECT ||
+      !com.example.integrations.KaiTestSession.isPublicKey(anonKey.trim())) {
+      _snackbarMessage.value = "Only the isolated test project and its public client key are accepted."
+      return
+    }
+    com.example.integrations.KaiTestSession.clear()
     val updated = _supabaseConfig.value.copy(
-      projectUrl = projectUrl,
-      anonKey = anonKey
+      projectUrl = com.example.integrations.KaiTestSession.PROJECT,
+      anonKey = anonKey.trim(),
+      isConnected = false,
+      autoSyncCalls = false
     )
     _supabaseConfig.value = updated
     IntegrationPrefsStore.saveSupabaseConfig(appContext, updated)
@@ -1391,6 +1395,10 @@ class OceanSurferViewModel(
   }
 
   fun sendCallToHubSpot(call: CallEntity) {
+    if (call.source != "live") {
+      _snackbarMessage.value = "Test/unverified records stay local."
+      return
+    }
     if (_sendingHubSpotCallIds.value.contains(call.id)) return
     viewModelScope.launch {
       _sendingHubSpotCallIds.value = _sendingHubSpotCallIds.value + call.id
@@ -1423,7 +1431,7 @@ class OceanSurferViewModel(
   fun syncAllCallsToHubSpot() {
     viewModelScope.launch {
       val cfg = _hubSpotConfig.value
-      val all = calls.value
+      val all = calls.value.filter { it.source == "live" }
       if (all.isEmpty()) {
         _snackbarMessage.value = "No call logs to send to HubSpot."
         return@launch
@@ -1467,6 +1475,27 @@ class OceanSurferViewModel(
     }
   }
 
+  fun saveReceptionistSimulation(eventId: String, question: String, result: ReceptionistResult, onComplete: (Boolean) -> Unit) {
+    viewModelScope.launch {
+      try {
+        repository.saveReviewEvent(CallEntity(
+          eventId = eventId, source = "simulation", callerName = "Fictional QA Caller",
+          callerNumber = "+1 202-555-0107", customerQuestion = question,
+          aiResponse = result.responseText, summary = "[SIMULATION] ${result.summary}",
+          transcription = "[SIMULATION] ${question}", urgency = result.urgency,
+          topic = result.topic, status = "PENDING_REVIEW"
+        ))
+        _snackbarMessage.value = "Simulation saved for local owner review. No external delivery."
+        onComplete(true)
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        _snackbarMessage.value = "Simulation not saved. Retry without creating a new event."
+        onComplete(false)
+      }
+    }
+  }
+
   fun testSupabaseConnection() {
     viewModelScope.launch {
       _supabaseConnectionState.value = SupabaseConnectionState.Testing
@@ -1504,11 +1533,11 @@ class OceanSurferViewModel(
           notifyForNewRemoteCalls(reconcile.newlyArrivedCalls)
           _supabaseConnectionState.value = SupabaseConnectionState.Connected(
             latencyMs = 0L,
-            message = "Synced ${remoteCalls.size} live rows (${reconcile.updatedCount} updated, $pushedCount uploaded) from Supabase public.calls"
+            message = "Synced ${remoteCalls.size} owner-test rows (${reconcile.updatedCount} updated, $pushedCount uploaded) from Supabase public.calls"
           )
-          _lastSupabaseFetchTime.value = "Live Supabase sync at $syncedAt"
+          _lastSupabaseFetchTime.value = "Owner-test Supabase sync at $syncedAt"
           _snackbarMessage.value = if (remoteCalls.isNotEmpty()) {
-            "Synced ${remoteCalls.size} real call logs from Supabase!"
+            "Synced ${remoteCalls.size} owner-test records from Supabase."
           } else {
             "Synced with Supabase ($pushedCount uploaded, 0 remote rows)."
           }
@@ -1664,7 +1693,7 @@ class OceanSurferViewModel(
       val remoteSync = SupabaseClient.submitWaveAuditLead(_supabaseConfig.value, dto)
       repository.insertLead(
         WaveAuditLeadEntity(
-          id = java.util.UUID.randomUUID().toString(),
+          id = dto.id,
           businessName = dto.businessName,
           contactName = dto.contactName,
           contactEmail = dto.contactEmail,
@@ -1706,7 +1735,7 @@ class OceanSurferViewModel(
         }
       }
       val hsCfg = _hubSpotConfig.value
-      if (hsCfg.isEnabled && hsCfg.autoSyncCalls) {
+      if (hsCfg.isEnabled && hsCfg.autoSyncCalls && leadCall.source == "live") {
         val hsLeadRes = HubSpotClient.sendLeadToHubSpot(hsCfg, dto)
         val hsCallRes = HubSpotClient.sendCallToHubSpot(
           config = hsCfg,

@@ -1,6 +1,8 @@
 package com.example.ai
 
 import com.example.CatalogLinks
+import com.example.CatalogPresentation
+import com.example.VerifiedOfferQuotes
 import com.example.data.local.FaqEntity
 import com.example.data.local.ProductEntity
 
@@ -18,14 +20,7 @@ object SurferAiReceptionist {
   private const val SYSTEM_PROMPT = """
 You are Kai, the official Ocean Tide Drop AI Surfer Receptionist.
 You represent Ocean Tide Drop AI Surfer (${CatalogLinks.WEBSITE}) — "Ride the Wave 🌊 Grow with AI".
-We help businesses discover where AI can create the biggest impact and implement practical, high-converting AI systems:
-- Free AI Wave Check™ (Free 5-question diagnostic at ${CatalogLinks.WAVE_CHECK})
-- AI Opportunity Report™ (Prioritizes business AI opportunities)
-- Wave Starter™ ($497 focused implementation sprint: choose Wave Scout for lead generation, Sales Rider for 24/7 sales, Content Creator for marketing assets, or Customer Care Cove for automated support. Stripe checkout: https://buy.stripe.com/aFa8wP7JN3500Uy1tt4gg0b)
-- AEO Blueprint™ ($1,997 AI search visibility across ChatGPT, Perplexity, Gemini, Claude)
-- Automation Architect™ ($1,997 connecting business tools and automated workflows)
-- Wave Builder Package ($1,997 unified AI growth system)
-- Big Kahuna™ / Tsunami Growth ($3,997 high-touch, multi-agent business transformation)
+Use the verified offer context. Never invent prices, payment links, or commitments.
 - GitHub Repository: https://github.com/otdaisurfer/AISurfer- (powers ${CatalogLinks.WEBSITE})
 - Strategy Booking: ${CatalogLinks.CONSULTATION} | Email: oceantidedropservice@gmail.com
 Your tone: Authentic, stoked, warm coastal surfer energy combined with sharp, attentive business advisory hospitality. Speak with enthusiasm ("Aloha!", "Stoked to help you catch the AI wave!", "Right on!").
@@ -65,16 +60,31 @@ You must answer ALL business questions and ALL product questions thoroughly and 
     returningContext: String = "",
     useOpenAi: Boolean = true
   ): ReceptionistResult {
+    val cls = classifyCallerIntent(question)
+    val custom = CatalogPresentation.customProduct(question, products)
+    val namedQuote = VerifiedOfferQuotes.namedAnswer(question)
+    val officialQuote = VerifiedOfferQuotes.answer(question)
+    val exactFaq = CatalogPresentation.exactNormalFaq(question, faqs)
+    val matchedFaq = CatalogPresentation.normalFaq(question, faqs)
+    val localAnswer = when {
+      cls.isImmediate && cls.topic != "ENTERPRISE_AI" ->
+        "I understand this needs a person. I'm flagging this request for priority crew review. Delivery of the alert has not been confirmed. You can also contact oceantidedropservice@gmail.com."
+      exactFaq != null -> exactFaq.answer
+      namedQuote != null -> namedQuote
+      custom != null -> CatalogPresentation.customAnswer(custom)
+      officialQuote != null -> officialQuote
+      matchedFaq != null -> matchedFaq.answer
+      else -> null
+    }
+    if (localAnswer != null) {
+      return ReceptionistResult(localAnswer, generateSummary(callerName, question, localAnswer, cls), cls.urgency, cls.topic, cls.isImmediate, cls.reason)
+    }
     // 1. Try ChatGPT if enabled and configured via override or AI Studio Secrets (BuildConfig.OPENAI_API_KEY)
     val effectiveOpenAiKey = OpenAiClient.resolveEffectiveApiKey(openAiApiKey, useOpenAi)
     if (!effectiveOpenAiKey.isNullOrBlank() && effectiveOpenAiKey.startsWith("sk-")) {
       try {
-        val productContext = products.joinToString("\n") {
-          "- ${it.name} ($${it.price}): ${it.description} [Category: ${it.category}, Level: ${it.surfLevel}]"
-        }
-        val faqContext = faqs.joinToString("\n") {
-          "- Q: ${it.question} | A: ${it.answer}"
-        }
+        val productContext = VerifiedOfferQuotes.summary()
+        val faqContext = "Use the official website for current offer terms."
         val vipBlock = if (returningContext.isNotBlank()) "\n$returningContext\n" else ""
 
         val prompt = """
@@ -225,24 +235,19 @@ Respond in valid JSON with exact keys:
 
     // Check specific FAQ queries
     val matchedFaq = faqs.firstOrNull { faq ->
-      val keywords = faq.tags.split(",").map { it.trim().lowercase() }
-      keywords.any { q.contains(it) } || q.contains(faq.category.lowercase())
+      val keywords = faq.tags.split(",").map { it.trim().lowercase() }.filter { it.length >= 3 }
+      keywords.any { q.contains(it) } || (faq.category.isNotBlank() && q.contains(faq.category.lowercase()))
     }
 
     val coreResponseText = when {
       matchedProduct != null -> {
-        val priceStr = if (matchedProduct.price == 0.0) "Free" else "$${"%.0f".format(matchedProduct.price)}"
-        val ctaHint = if (matchedProduct.directUrl.isNotBlank()) " Check it out or buy at: ${matchedProduct.directUrl}." else ""
-        "Aloha $callerName! Stoked to help you with ${matchedProduct.name} ($priceStr). " +
-        "${matchedProduct.description} [${matchedProduct.surfLevel}].$ctaHint " +
-        "I have logged this in our high-priority queue with our Ocean Tide Drop AI team so we can assist your business right away!"
+        "For current offer details, visit ${CatalogLinks.WEBSITE}."
       }
       matchedFaq != null -> {
-        "Aloha $callerName! Ocean Tide Drop AI Surfer (${CatalogLinks.WEBSITE}) has got you covered! " +
-        "${matchedFaq.answer} Need us to customize an AI workflow for your team? I've logged your request!"
+        CatalogPresentation.faqAnswer(matchedFaq)
       }
       q.contains("price") || q.contains("cost") || q.contains("how much") || q.contains("pricing") || q.contains("package") -> {
-        "Aloha $callerName! Our offerings on ${CatalogLinks.WEBSITE} start with the Free AI Wave Check™ ($0), Wave Starter™ focused implementation sprints at $497 (via Stripe checkout for Wave Scout, Sales Rider, Content Creator, or Customer Care Cove), Wave Builder packages at $1,997, and our full Big Kahuna™ / Tsunami Growth transformation at $3,997. Which stage would best accelerate your team?"
+        VerifiedOfferQuotes.summary()
       }
       q.contains("wave check") || q.contains("audit") || q.contains("free") || q.contains("start") -> {
         "Stoked! You can take our Free 5-question AI Wave Check™ right now at ${CatalogLinks.WAVE_CHECK} to diagnose where AI will have the highest immediate ROI for your operations!"
@@ -251,13 +256,13 @@ Respond in valid JSON with exact keys:
         "Right on $callerName! You can book a direct AI Strategy Session on our Calendly at ${CatalogLinks.CONSULTATION}, or I can have our lead strategist call you back within our priority response window!"
       }
       q.contains("stripe") || q.contains("buy") || q.contains("purchase") || q.contains("checkout") -> {
-        "You can grab the Wave Starter™ $497 sprint directly via Stripe checkout at: https://buy.stripe.com/aFa8wP7JN3500Uy1tt4gg0b. It kicks off implementation immediately!"
+        VerifiedOfferQuotes.summary()
       }
       q.contains("hour") || q.contains("open") || q.contains("time") -> {
         "Aloha! Ocean Tide Drop AI Surfer operates full digital AI client implementations Monday through Saturday, while our AI Receptionist monitors your cell phone calls 24/7 so your business never misses an opportunity."
       }
       q.contains("emergency") || q.contains("urgent") || q.contains("asap") || q.contains("escalat") -> {
-        "Understood, $callerName! I've marked your call as URGENT ESCALATION. Our founders and lead engineers at Ocean Tide Drop AI Surfer have been notified via our priority dispatch alert. We're on it!"
+        "Understood, $callerName! I've marked your call as URGENT ESCALATION. Delivery of a crew alert has not been confirmed. You can also contact oceantidedropservice@gmail.com."
       }
       q.contains("github") || q.contains("repo") || q.contains("repository") || q.contains("code") || q.contains("aisurfer") -> {
         "Aloha $callerName! Our official GitHub connected repository is otdaisurfer/AISurfer- (https://github.com/otdaisurfer/AISurfer-), powering our production web presence at ${CatalogLinks.WEBSITE}!"
@@ -353,7 +358,7 @@ Respond in valid JSON with exact keys:
     val actionItem = when (classification.topic) {
       "HIGH_PRIORITY", "CREW_HANDOFF" -> "Escalate immediately to oceantidedropservice@gmail.com and call $callerName back"
       "ENTERPRISE_AI" -> "Schedule Big Kahuna architecture call via Calendly"
-      "PURCHASE_INTENT" -> "Confirm Wave Starter Stripe checkout & sprint onboarding"
+      "PURCHASE_INTENT" -> "Confirm requested offer, current scope and checkout"
       "STRATEGY_BOOKING" -> "Send Calendly strategy invite & prep audit"
       else -> "Crew follow-up on ${classification.topic.lowercase().replace('_', ' ')}"
     }

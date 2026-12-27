@@ -15,7 +15,7 @@ import com.example.CatalogLinks
 
 @Database(
   entities = [CallEntity::class, ProductEntity::class, FaqEntity::class, WaveAuditLeadEntity::class],
-  version = 4,
+  version = 5,
   exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -34,6 +34,19 @@ abstract class AppDatabase : RoomDatabase() {
       }
     }
 
+    // Existing rows cannot be reliably distinguished from old simulations. Quarantine
+    // ALL old origins without deleting or changing the caller data. Owner review is required.
+    private val MIGRATION_4_5 = object : Migration(4, 5) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE calls ADD COLUMN source TEXT NOT NULL DEFAULT 'legacy-unverified'")
+        db.execSQL("ALTER TABLE calls ADD COLUMN eventId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE calls ADD COLUMN webhookState TEXT NOT NULL DEFAULT 'not_attempted'")
+        db.execSQL("ALTER TABLE calls ADD COLUMN notificationState TEXT NOT NULL DEFAULT 'not_attempted'")
+        db.execSQL("UPDATE calls SET eventId = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-a' || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6)))")
+        db.execSQL("CREATE UNIQUE INDEX index_calls_eventId ON calls(eventId)")
+      }
+    }
+
     fun getDatabase(context: Context): AppDatabase =
       INSTANCE ?: synchronized(this) {
         INSTANCE ?: configuredBuilder(context, "ocean_tide_surfer_database")
@@ -43,14 +56,12 @@ abstract class AppDatabase : RoomDatabase() {
 
     internal fun configuredBuilder(context: Context, name: String): RoomDatabase.Builder<AppDatabase> =
       Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, name)
-        .addMigrations(MIGRATION_3_4)
+        .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
         .addCallback(DatabaseCallback())
 
     private class DatabaseCallback : RoomDatabase.Callback() {
       override fun onOpen(db: SupportSQLiteDatabase) {
         super.onOpen(db)
-        db.execSQL("UPDATE products SET price = 297.0, surfLevel = 'Stage: Diagnose (\$297)', directUrl = 'https://buy.stripe.com/14A4gz2pt0WSfPs1tt4gg0f' WHERE slug = 'ai-opportunity-report' AND price = 0.0 AND surfLevel = 'Stage: Diagnose (Free Tier)'")
-        db.execSQL("UPDATE products SET price = 497.0, surfLevel = 'Stage: Plan (\$497)' WHERE slug = 'aeo-blueprint' AND price = 1997.0 AND surfLevel = 'Stage: Plan (Wave Builder)'")
         CatalogLinkRepair.apply(db, initialProducts, initialFaqs)
         INSTANCE?.let { database ->
           CoroutineScope(Dispatchers.IO).launch {
@@ -130,7 +141,7 @@ abstract class AppDatabase : RoomDatabase() {
       ProductEntity(
         id = 5,
         name = "Sales Rider™",
-        price = 497.0,
+        price = 1497.0,
         category = "AI Sales Assistant",
         description = "Turn leads into conversations and conversations into opportunities with an always-on sales assistant that responds instantly and organizes follow-up.",
         inStock = true,
@@ -143,7 +154,7 @@ abstract class AppDatabase : RoomDatabase() {
       ProductEntity(
         id = 6,
         name = "Content Creator™",
-        price = 497.0,
+        price = 797.0,
         category = "AI Marketing Engine",
         description = "Generate strategic social posts, emails, blogs, campaigns, offers, and marketing assets while keeping your message and tone strictly aligned.",
         inStock = true,
@@ -156,7 +167,7 @@ abstract class AppDatabase : RoomDatabase() {
       ProductEntity(
         id = 7,
         name = "Customer Care Cove™",
-        price = 497.0,
+        price = 1497.0,
         category = "AI Customer Support",
         description = "Automate helpful customer support while keeping the human touch. Creates faster, more consistent answers for routine customer questions and service requests.",
         inStock = true,
@@ -182,7 +193,7 @@ abstract class AppDatabase : RoomDatabase() {
       ProductEntity(
         id = 9,
         name = "Automation Blueprint™",
-        price = 1997.0,
+        price = 497.0,
         category = "AI Workflow Strategy",
         description = "Map repetitive work into AI-powered workflows that reduce manual effort, connect your business tools, and make operations scalable.",
         inStock = true,
@@ -220,8 +231,8 @@ abstract class AppDatabase : RoomDatabase() {
       ),
       ProductEntity(
         id = 12,
-        name = "Big Kahuna™ / Tsunami Growth",
-        price = 3997.0,
+        name = "Big Kahuna™",
+        price = 997.0,
         category = "AI Growth Architect",
         description = "Bring strategy, visibility, automation, AI agents, workflows, and growth opportunities together into one complete, high-touch AI transformation experience.",
         inStock = true,
@@ -230,7 +241,9 @@ abstract class AppDatabase : RoomDatabase() {
         ctaText = "Talk With AI Surfer",
         directUrl = CatalogLinks.CONSULTATION,
         slug = "big-kahuna"
-      )
+      ),
+      ProductEntity(id = 13, name = "AEO Wave Audit", price = 97.0, category = "Visibility", description = "Personalized visibility analysis and action plan.", directUrl = CatalogLinks.WEBSITE, slug = "aeo-wave-audit"),
+      ProductEntity(id = 14, name = "Lead Leak Review", price = 197.0, category = "Lead capture", description = "Paid written findings and consultation; separate from the free diagnostic.", directUrl = CatalogLinks.WEBSITE, slug = "ai-lead-leak-finder")
     )
 
     val initialFaqs = listOf(
@@ -252,14 +265,14 @@ abstract class AppDatabase : RoomDatabase() {
         id = 3,
         category = "Pricing & Packages",
         question = "What are your core packages and pricing?",
-        answer = "We offer transparent pricing without stale tiers: Wave Starter ($497 focused implementation sprint with direct Stripe checkout for Wave Scout, Sales Rider, Content Creator, or Customer Care Cove), Wave Builder ($1,997 for multi-tool integration, AEO Blueprint & Automation Architect), and Tsunami Growth / Big Kahuna ($3,997 for complete multi-agent transformation).",
+        answer = "Visit ${CatalogLinks.WEBSITE} for current scope and pricing; Wave Builder and Tsunami Growth require consultation.",
         tags = "pricing, cost, price, packages, $497, $1997, $3997, tiers"
       ),
       FaqEntity(
         id = 4,
         category = "Wave Starter",
         question = "What is included in the $497 Wave Starter™ Sprint?",
-        answer = "Wave Starter ($497) is a rapid, focused build to deploy your clearest AI win: either Wave Scout (lead generation AI), Sales Rider (AI sales assistant), Content Creator (AI marketing engine), or Customer Care Cove (automated customer care). You can purchase directly via Stripe at https://buy.stripe.com/aFa8wP7JN3500Uy1tt4gg0b.",
+        answer = "Wave Starter is a focused starter engagement, separate from standalone specialist services. Verify scope and terms on ${CatalogLinks.WEBSITE}.",
         tags = "wave starter, $497, sprint, buy, stripe, sales rider, wave scout"
       ),
       FaqEntity(

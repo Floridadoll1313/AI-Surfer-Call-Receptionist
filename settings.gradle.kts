@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "OceanTideDropAISurfer"
-include(":app")
+include(":app", ":preview")

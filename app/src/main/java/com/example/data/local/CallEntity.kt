@@ -1,9 +1,12 @@
 package com.example.data.local
 
 import androidx.room.Entity
+import androidx.room.ColumnInfo
+import androidx.room.Index
+import java.util.UUID
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "calls")
+@Entity(tableName = "calls", indices = [Index(value = ["eventId"], unique = true)])
 data class CallEntity(
   @PrimaryKey(autoGenerate = true)
   val id: Long = 0,
@@ -24,5 +27,9 @@ data class CallEntity(
   val escalatedAt: Long = 0L,
   val escalationNotes: String = "",
   val supabaseSynced: Boolean = false,
-  val receivingLine: String = "PHONE_1"
+  val receivingLine: String = "PHONE_1",
+  @ColumnInfo(defaultValue = "'legacy-unverified'") val source: String = "local-review",
+  @ColumnInfo(defaultValue = "''") val eventId: String = UUID.randomUUID().toString(),
+  @ColumnInfo(defaultValue = "'not_attempted'") val webhookState: String = "not_attempted",
+  @ColumnInfo(defaultValue = "'not_attempted'") val notificationState: String = "not_attempted"
 )

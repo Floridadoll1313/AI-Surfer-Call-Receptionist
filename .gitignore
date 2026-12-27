@@ -9,3 +9,8 @@ app/build/
 captures/
 .externalNativeBuild/
 .cxx/
+*.keystore
+*.jks
+*.p12
+*.pfx
+signing.properties

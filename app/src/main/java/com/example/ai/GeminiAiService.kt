@@ -2,6 +2,7 @@ package com.example.ai
 
 import android.content.Context
 import android.util.Log
+import com.example.VerifiedOfferQuotes
 import com.example.data.local.FaqEntity
 import com.example.data.local.ProductEntity
 import com.google.firebase.Firebase
@@ -45,9 +46,8 @@ object GeminiAiService {
       modelName = "gemini-3.8-flash",
       systemInstruction = content {
         text(
-          "You are Kai, the Ocean Tide Drop AI Surfer Advisor & Receptionist representing https://aisurferotd.pages.dev (GitHub: otdaisurfer/AISurfer-). " +
-          "Offer practical, crisp business AI guidance covering Free AI Wave Check™ ($0), AI Opportunity Report™, Wave Starter™ ($497 sprints: Wave Scout, Sales Rider, Content Creator, Customer Care Cove), " +
-          "Wave Builder ($1,997: AEO Blueprint, Automation Architect), and Big Kahuna™ / Tsunami Growth ($3,997). " +
+          "You are Kai, the Ocean Tide Drop AI Surfer Advisor & Receptionist representing https://aisurfer.surf (GitHub: otdaisurfer/AISurfer-). " +
+          "Use verified offer context only. " + VerifiedOfferQuotes.summary() + " " +
           "Keep tone warm, sharp, coastal-confident, and concrete."
         )
       }
@@ -85,7 +85,7 @@ object GeminiAiService {
       },
       systemInstruction = content {
         text(
-          "You are Kai, AI Phone Receptionist for Ocean Tide Drop AI Surfer (https://aisurferotd.pages.dev). " +
+          "You are Kai, AI Phone Receptionist for Ocean Tide Drop AI Surfer (https://aisurfer.surf). " +
             "Respond strictly with valid JSON matching the schema."
         )
       }
@@ -111,11 +111,9 @@ object GeminiAiService {
     products: List<ProductEntity>
   ): Flow<GeminiAdvisorUiState> = flow {
     emit(GeminiAdvisorUiState.Loading)
-    val catalogSummary = products.take(12).joinToString("\n") {
-      "- ${it.name} ($${it.price.toInt()}): ${it.description}"
-    }
+    val catalogSummary = VerifiedOfferQuotes.summary()
     val prompt = """
-      Analyze this client inquiry for Ocean Tide Drop AI Surfer (https://aisurferotd.pages.dev):
+      Analyze this client inquiry for Ocean Tide Drop AI Surfer (https://aisurfer.surf):
       Client Business / Question: "$businessContext"
       Primary Bottleneck: "$bottleneck"
 
@@ -125,7 +123,7 @@ object GeminiAiService {
       Provide:
       1. Recommended Ocean Tide Drop product/stage and why
       2. 3 concrete first-week AI implementation steps
-      3. Expected ROI impact & next CTA (Free Wave Check at aisurferotd.pages.dev/wave-check, Stripe $497 sprint, or Calendly strategy call).
+      3. Expected ROI impact & next CTA (Free Wave Check at aisurfer.surf/wave-check, official website, or a strategy call).
     """.trimIndent()
 
     val accumulated = StringBuilder()
@@ -178,12 +176,12 @@ object GeminiAiService {
     }
     if (!isFirebaseAvailable(context)) return null
     return try {
-      val catalog = products.take(10).joinToString("\n") { "- ${it.name} ($${it.price.toInt()}): ${it.description}" }
-      val faqText = faqs.take(6).joinToString("\n") { "- Q: ${it.question} A: ${it.answer}" }
+      val catalog = VerifiedOfferQuotes.summary()
+      val faqText = "Verify current terms on the official website."
       val vipBlock = if (returningContext.isNotBlank()) "\n$returningContext\n" else ""
 
       val prompt = """
-        You are Kai, AI Phone Receptionist for Ocean Tide Drop AI Surfer (https://aisurferotd.pages.dev, repo: otdaisurfer/AISurfer-).
+        You are Kai, AI Phone Receptionist for Ocean Tide Drop AI Surfer (https://aisurfer.surf, repo: otdaisurfer/AISurfer-).
         Caller: $callerName ($callerNumber)$vipBlock
         Question: "$question"
 

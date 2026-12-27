@@ -53,6 +53,7 @@ class SupabaseCallSyncWorker(
         escCfg.alertChannel != EscalationAlertChannel.EMAIL
       ) {
         for (call in reconcile.newlyArrivedCalls) {
+          if (call.source != "live") continue
           val notifyKey = "${call.callerNumber}_${call.timestamp}_${call.receivingLine}"
           if (IntegrationPrefsStore.hasNotifiedRemoteCall(applicationContext, notifyKey)) continue
           val isFromOtherPhone = call.receivingLine != phonesCfg.activeDeviceLine.id

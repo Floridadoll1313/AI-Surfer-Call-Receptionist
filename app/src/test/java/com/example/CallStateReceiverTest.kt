@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 class CallStateReceiverTest {
 
   @Test
-  fun incomingCallRunsGeminiFlashSummarizationBeforeSavingToSupabase() = runBlocking {
+  fun incomingCallSummarizesAndRemainsLocalInReviewBuild() = runBlocking {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val executionOrder = mutableListOf<String>()
     var savedSummaryInSupabase = ""
@@ -54,8 +54,9 @@ class CallStateReceiverTest {
     val resultCall = event(TelephonyManager.EXTRA_STATE_IDLE)
     assertEquals(null, event(TelephonyManager.EXTRA_STATE_IDLE))
     assertNotNull(resultCall)
-    assertEquals(listOf("gemini_flash_summarize", "supabase_save"), executionOrder)
-    assertTrue(savedSummaryInSupabase.contains("Topic: Big Kahuna VIP"))
+    assertEquals(listOf("gemini_flash_summarize"), executionOrder)
+    assertTrue(savedSummaryInSupabase.isEmpty())
+    assertTrue(resultCall!!.summary.contains("Topic: Big Kahuna VIP"))
     assertEquals("ESCALATED", resultCall!!.status)
     assertTrue(resultCall.isEscalated)
     assertEquals("+1 (808) 555-7744", resultCall.callerNumber)
@@ -103,6 +104,7 @@ class CallStateReceiverTest {
     assertNotNull(saved)
     assertEquals("PHONE_2", saved!!.receivingLine)
     assertTrue(saved.transcription.contains("[Line: PHONE_2]"))
-    assertTrue(syncedTranscription.contains("Owner Mobile"))
+    assertTrue(syncedTranscription.isEmpty())
+    assertTrue(saved.transcription.contains("Owner Mobile"))
   }
 }
