@@ -1,7 +1,7 @@
 name: Android internal checks
 on:
   push:
-    branches: [main, fix/internal-receptionist-catalog-history]
+    branches: [main, fix/internal-receptionist-catalog-history, fix/kai-catalog-safe-review]
   pull_request:
     branches: [main]
     paths:

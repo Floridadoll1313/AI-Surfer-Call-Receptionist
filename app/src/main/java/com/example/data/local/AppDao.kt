@@ -54,6 +54,9 @@ interface CallDao {
   @Query("UPDATE calls SET status = 'ESCALATED', isEscalated = 1, escalatedAt = :time, escalationNotes = :notes WHERE id = :id")
   suspend fun markEscalated(id: Long, time: Long, notes: String)
 
+  @Query("UPDATE calls SET urgency = :urgency, supabaseSynced = 0 WHERE id = :id")
+  suspend fun updateCallPriority(id: Long, urgency: String)
+
   @Query("DELETE FROM calls WHERE id = :id")
   suspend fun deleteCall(id: Long)
 
@@ -81,14 +84,9 @@ interface ProductDao {
   @Query("DELETE FROM products WHERE id = :id")
   suspend fun deleteProduct(id: Long)
 
-  @Query("DELETE FROM products")
-  suspend fun deleteAllProducts()
-
   @Query("SELECT COUNT(*) FROM products")
   suspend fun getCount(): Int
 
-  @Query("SELECT * FROM products WHERE name LIKE '%Pipeline%' LIMIT 1")
-  suspend fun findOldSurfboardSample(): ProductEntity?
 }
 
 @Dao
@@ -104,9 +102,6 @@ interface FaqDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertFaq(faq: FaqEntity): Long
-
-  @Query("DELETE FROM business_faq")
-  suspend fun deleteAllFaqs()
 
   @Query("SELECT COUNT(*) FROM business_faq")
   suspend fun getCount(): Int

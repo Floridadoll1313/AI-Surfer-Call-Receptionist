@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.CallEntity
 import com.example.integrations.BusinessLineId
 import com.example.integrations.BusinessPhonesConfig
+import com.example.ui.input.deduplicateHardwareKeyEvents
+import com.example.ui.input.rememberDeduplicatedOnValueChange
 import com.example.ui.theme.OceanTheme
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -77,7 +79,11 @@ enum class CallDateFilter(
 
 object CallFilterMatcher {
 
-  fun matchesSearch(call: CallEntity, query: String): Boolean {
+  fun matchesSearch(
+    call: CallEntity,
+    query: String,
+    contactTags: List<String> = emptyList()
+  ): Boolean {
     val trimmed = query.trim()
     if (trimmed.isEmpty()) return true
     val lower = trimmed.lowercase(Locale.getDefault())
@@ -89,7 +95,14 @@ object CallFilterMatcher {
       call.topic.lowercase(Locale.getDefault()).contains(lower) ||
       call.urgency.lowercase(Locale.getDefault()).contains(lower) ||
       call.status.lowercase(Locale.getDefault()).contains(lower) ||
-      call.receivingLine.lowercase(Locale.getDefault()).contains(lower)
+      call.receivingLine.lowercase(Locale.getDefault()).contains(lower) ||
+      contactTags.any { it.lowercase(Locale.getDefault()).contains(lower) }
+  }
+
+  fun matchesContactTag(contactTags: List<String>, selectedTag: String?): Boolean {
+    val cleanSelected = selectedTag?.trim().orEmpty()
+    if (cleanSelected.isEmpty()) return true
+    return contactTags.any { it.equals(cleanSelected, ignoreCase = true) }
   }
 
   fun matchesPhoneLine(call: CallEntity, filter: BusinessLineId): Boolean {
@@ -241,13 +254,15 @@ fun CallSearchBar(
     }
   }
 
+  val deduplicatedQueryChange = rememberDeduplicatedOnValueChange(localQuery) { updated ->
+    localQuery = updated
+    lastDispatchedQuery = updated
+    onQueryChange(updated)
+  }
+
   OutlinedTextField(
     value = localQuery,
-    onValueChange = { updated ->
-      localQuery = updated
-      lastDispatchedQuery = updated
-      onQueryChange(updated)
-    },
+    onValueChange = deduplicatedQueryChange,
     placeholder = {
       Text(
         text = "Search caller, phone, topic, inquiry, or summary...",
@@ -298,6 +313,7 @@ fun CallSearchBar(
     ),
     modifier = modifier
       .fillMaxWidth()
+      .deduplicateHardwareKeyEvents()
       .testTag(searchFieldTag)
   )
 }

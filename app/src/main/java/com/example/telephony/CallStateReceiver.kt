@@ -6,8 +6,9 @@ import android.content.Intent
 import android.telephony.TelephonyManager
 import android.util.Log
 import com.example.OceanSurferApp
-import com.example.ai.GeminiAiService
 import com.example.ai.ReceptionistResult
+import com.example.answering.AnsweringMachineConfig
+import com.example.answering.AnsweringMachineStore
 import com.example.data.AppRepository
 import com.example.data.local.AppDatabase
 import com.example.data.local.CallEntity
@@ -33,6 +34,7 @@ class CallStateReceiver : BroadcastReceiver() {
       ?: ""
     val extraCallerName = intent.getStringExtra(EXTRA_CALLER_NAME)
     val extraTranscript = intent.getStringExtra(EXTRA_CALL_TRANSCRIPT)
+    val extraAudioBytes = intent.getByteArrayExtra(EXTRA_AUDIO_BYTES)
 
     val pendingResult = goAsync()
     CoroutineScope(Dispatchers.IO).launch {
@@ -42,7 +44,8 @@ class CallStateReceiver : BroadcastReceiver() {
           state = state,
           incomingNumber = incomingNumber,
           callerNameOverride = extraCallerName,
-          transcriptOverride = extraTranscript
+          transcriptOverride = extraTranscript,
+          audioBytesOverride = extraAudioBytes
         )
       } catch (e: Exception) {
         Log.e(TAG, "Error processing incoming call broadcast", e)
@@ -63,6 +66,7 @@ class CallStateReceiver : BroadcastReceiver() {
 
     const val EXTRA_CALLER_NAME = "extra_caller_name"
     const val EXTRA_CALL_TRANSCRIPT = "extra_call_transcript"
+    const val EXTRA_AUDIO_BYTES = "extra_audio_bytes"
 
     suspend fun processPhoneStateChange(
       context: Context,
@@ -70,23 +74,15 @@ class CallStateReceiver : BroadcastReceiver() {
       incomingNumber: String,
       callerNameOverride: String? = null,
       transcriptOverride: String? = null,
-      geminiSummarizer: suspend (
+      audioBytesOverride: ByteArray? = null,
+      geminiSummarizer: (suspend (
         ctx: Context,
         callerName: String,
         callerNumber: String,
         questionOrTranscript: String,
         products: List<ProductEntity>,
         faqs: List<FaqEntity>
-      ) -> ReceptionistResult = { ctx, name, number, query, products, faqs ->
-        GeminiAiService.summarizeIncomingCallWithGeminiFlash(
-          context = ctx,
-          callerName = name,
-          callerNumber = number,
-          callNotesOrQuestion = query,
-          products = products,
-          faqs = faqs
-        )
-      },
+      ) -> ReceptionistResult)? = null,
       supabaseSaver: suspend (SupabaseConfig, CallEntity) -> Result<Unit> = { cfg, call ->
         SupabaseClient.syncCallRecord(cfg, call)
       }
@@ -146,24 +142,28 @@ class CallStateReceiver : BroadcastReceiver() {
           if (!wasRinging || activeNumber.isNullOrBlank()) return null
 
           val endMs = System.currentTimeMillis()
-          val durationSec = if (offhookMs > 0L) {
+          val wasAnsweredByHuman = offhookMs > 0L
+          val durationSec = if (wasAnsweredByHuman) {
             ((endMs - offhookMs) / 1000L).toInt().coerceAtLeast(1)
           } else {
             ((endMs - ringMs) / 1000L).toInt().coerceAtLeast(0)
           }
 
-
           val completedNotes = transcriptOverride?.takeIf { it.isNotBlank() } ?: pendingTranscript
-            ?: "Completed incoming call with $activeNumber (duration ${durationSec}s). Generate final post-call Gemini Flash summary."
+          val amConfig = AnsweringMachineStore.loadConfig(context)
+          val answeredByMachine = !wasAnsweredByHuman && amConfig.shouldAnswerCallNow()
 
-          return summarizeWithGeminiAndSaveToSupabase(
+          return summarizeWithPipelineAndSaveToSupabase(
             context = context,
             repository = repository,
             callerName = activeName,
             callerNumber = activeNumber,
-            questionOrTranscript = completedNotes,
+            rawTranscript = completedNotes,
+            audioBytes = audioBytesOverride,
             durationSeconds = durationSec,
-            geminiSummarizer = geminiSummarizer,
+            answeredByMachine = answeredByMachine,
+            answeringConfig = amConfig,
+            customSummarizer = geminiSummarizer,
             supabaseSaver = supabaseSaver
           )
         }
@@ -172,21 +172,24 @@ class CallStateReceiver : BroadcastReceiver() {
       }
     }
 
-    private suspend fun summarizeWithGeminiAndSaveToSupabase(
+    private suspend fun summarizeWithPipelineAndSaveToSupabase(
       context: Context,
       repository: AppRepository,
       callerName: String,
       callerNumber: String,
-      questionOrTranscript: String,
+      rawTranscript: String?,
+      audioBytes: ByteArray?,
       durationSeconds: Int,
-      geminiSummarizer: suspend (
+      answeredByMachine: Boolean = false,
+      answeringConfig: AnsweringMachineConfig = AnsweringMachineConfig(),
+      customSummarizer: (suspend (
         ctx: Context,
         callerName: String,
         callerNumber: String,
         questionOrTranscript: String,
         products: List<ProductEntity>,
         faqs: List<FaqEntity>
-      ) -> ReceptionistResult,
+      ) -> ReceptionistResult)?,
       supabaseSaver: suspend (SupabaseConfig, CallEntity) -> Result<Unit>
     ): CallEntity {
       val products = repository.getProductsSnapshot()
@@ -197,31 +200,70 @@ class CallStateReceiver : BroadcastReceiver() {
       } else {
         callerName
       }
-      val promptInput = if (returningCtx.isVipOrReturning) {
-        "${returningCtx.toPromptContext()}\nCaller Message: $questionOrTranscript"
-      } else {
-        questionOrTranscript
-      }
-
-      // Step 1: Run AI Summarization Workflow via Gemini Flash BEFORE saving to Supabase
-      val aiResult = geminiSummarizer(
-        context,
-        resolvedCallerName,
-        callerNumber,
-        promptInput,
-        products,
-        faqs
-      )
-
       val escalationConfig = IntegrationPrefsStore.loadEscalationConfig(context)
       val phonesConfig = IntegrationPrefsStore.loadBusinessPhonesConfig(context)
       val activeLineId = phonesConfig.activeDeviceLine.id
       val activeLineDisplay = phonesConfig.activeLineDisplay()
+
+      val aiResult: ReceptionistResult
+      val finalQuestionOrTranscript: String
+      val sourceTag: String
+
+      if (customSummarizer != null) {
+        val fallbackNotes = rawTranscript?.takeIf { it.isNotBlank() }
+          ?: "Completed incoming call with $callerNumber (duration ${durationSeconds}s). Generate final post-call AI summary."
+        val promptInput = if (returningCtx.isVipOrReturning) {
+          "${returningCtx.toPromptContext()}\nCaller Message: $fallbackNotes"
+        } else {
+          fallbackNotes
+        }
+        aiResult = customSummarizer(
+          context,
+          resolvedCallerName,
+          callerNumber,
+          promptInput,
+          products,
+          faqs
+        )
+        finalQuestionOrTranscript = fallbackNotes
+        sourceTag = "Custom AI Summarizer"
+      } else {
+        val pipelineOut = CallInterceptionPipeline.execute(
+          context = context,
+          input = InterceptedCallInput(
+            callerNumber = callerNumber,
+            callerName = resolvedCallerName,
+            durationSeconds = durationSeconds,
+            receivingLineId = activeLineId,
+            receivingLineLabel = activeLineDisplay,
+            transcriptOverride = rawTranscript,
+            audioBytes = audioBytes
+          ),
+          products = products,
+          faqs = faqs,
+          returningCallerPromptContext = if (returningCtx.isVipOrReturning) returningCtx.toPromptContext() else ""
+        )
+        aiResult = pipelineOut.receptionistResult
+        finalQuestionOrTranscript = pipelineOut.transcription.transcript
+        sourceTag = "${pipelineOut.transcription.source.label} -> ${pipelineOut.trace.aiEngineUsed}"
+      }
+
       val shouldEscalate = aiResult.requiresImmediateEscalation ||
         (escalationConfig.escalateOnHighUrgency && aiResult.urgency == "HIGH")
       val alertMinutes = if (shouldEscalate) 3 else 5
       val now = System.currentTimeMillis()
       val deadline = now + (alertMinutes * 60_000L)
+
+      val machineTag = if (answeredByMachine) {
+        "\n[Answering Machine • Missed Call Answered After ${answeringConfig.ringCountBeforeAnswer} Rings]"
+      } else {
+        ""
+      }
+      val resolvedTopic = if (answeredByMachine && (aiResult.topic == "GENERAL" || aiResult.topic == "PRODUCT_INQUIRY")) {
+        "VOICEMAIL"
+      } else {
+        aiResult.topic
+      }
 
       val unsavedCall = CallEntity(
         callerNumber = callerNumber,
@@ -230,10 +272,10 @@ class CallStateReceiver : BroadcastReceiver() {
         durationSeconds = durationSeconds,
         status = if (shouldEscalate) "ESCALATED" else "PENDING_REVIEW",
         urgency = aiResult.urgency,
-        topic = aiResult.topic,
+        topic = resolvedTopic,
         summary = aiResult.summary,
-        transcription = "Real Cell Call ($activeLineDisplay)\nNotes: $questionOrTranscript\nAI Summary: ${aiResult.summary}\n[Line: $activeLineId]",
-        customerQuestion = questionOrTranscript,
+        transcription = "Real Cell Call ($activeLineDisplay)\nPipeline: $sourceTag\nNotes: $finalQuestionOrTranscript\nAI Summary: ${aiResult.summary}\n[Line: $activeLineId]$machineTag",
+        customerQuestion = finalQuestionOrTranscript,
         aiResponse = aiResult.responseText,
         escalationAlertMinutes = alertMinutes,
         escalationDeadline = deadline,
@@ -275,15 +317,17 @@ class CallStateReceiver : BroadcastReceiver() {
           reason = savedCall.escalationNotes,
           targetEmail = escalationConfig.targetEmail,
           sendNotification = sendNotification,
-          webhookUrl = escalationConfig.webhookUrl
+          webhookUrl = escalationConfig.webhookUrl,
+          isManualEscalation = false
         )
       } else if (escalationConfig.isEnabled && escalationConfig.alertChannel != com.example.integrations.EscalationAlertChannel.EMAIL) {
-        // Real incoming call alert notification on the device for every real call logged
+        // Real incoming call alert notification respecting CallNotificationSettings policy
         CallEscalationManager.triggerEscalationAlert(
           context = context,
           call = savedCall,
           urgencyReason = "Real call received on $activeLineDisplay (${durationSeconds}s)",
-          targetEmail = escalationConfig.targetEmail
+          targetEmail = escalationConfig.targetEmail,
+          isManualEscalation = false
         )
       }
 

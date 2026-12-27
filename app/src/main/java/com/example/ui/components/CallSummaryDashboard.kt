@@ -30,9 +30,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -79,6 +81,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.CallEntity
 import com.example.integrations.BusinessLineId
 import com.example.integrations.BusinessPhonesConfig
+import com.example.recordings.AttachedCallRecording
+import com.example.tags.ContactTagsStore
 import com.example.ui.OceanSurferViewModel
 import com.example.ui.theme.OceanTheme
 import java.text.SimpleDateFormat
@@ -95,7 +99,8 @@ fun CallSummaryDashboard(
   viewModel: OceanSurferViewModel,
   modifier: Modifier = Modifier,
   maxItems: Int = 25,
-  onCallSelected: (CallEntity) -> Unit = {}
+  onCallSelected: (CallEntity) -> Unit = {},
+  onScheduleCallback: (CallEntity) -> Unit = {}
 ) {
   val latestCalls by viewModel.latestCalls.collectAsStateWithLifecycle()
   val isFetching by viewModel.isFetchingFromSupabase.collectAsStateWithLifecycle()
@@ -105,6 +110,13 @@ fun CallSummaryDashboard(
   val customDateRange by viewModel.customDateRange.collectAsStateWithLifecycle()
   val phonesConfig by viewModel.businessPhonesConfig.collectAsStateWithLifecycle()
   val selectedPhoneLineFilter by viewModel.selectedPhoneLineFilter.collectAsStateWithLifecycle()
+  val selectedPriorityFilter by viewModel.selectedPriorityFilter.collectAsStateWithLifecycle()
+  val sortByPriority by viewModel.sortByPriority.collectAsStateWithLifecycle()
+  val contactTagsByKey by viewModel.contactTagsByKey.collectAsStateWithLifecycle()
+  val selectedContactTag by viewModel.selectedContactTagFilter.collectAsStateWithLifecycle()
+  val attachedRecordings by viewModel.attachedRecordings.collectAsStateWithLifecycle()
+  val hubSpotSyncedCallIds by viewModel.hubSpotSyncedCallIds.collectAsStateWithLifecycle()
+  val sendingHubSpotCallIds by viewModel.sendingHubSpotCallIds.collectAsStateWithLifecycle()
 
   val displayCalls = remember(latestCalls, maxItems) {
     latestCalls.take(maxItems)
@@ -125,16 +137,33 @@ fun CallSummaryDashboard(
     businessPhonesConfig = phonesConfig,
     selectedPhoneLineFilter = selectedPhoneLineFilter,
     onSelectPhoneLineFilter = { line -> viewModel.setPhoneLineFilter(line) },
+    selectedPriorityFilter = selectedPriorityFilter,
+    onSelectPriorityFilter = { filter -> viewModel.setPriorityFilter(filter) },
+    sortByPriority = sortByPriority,
+    onToggleSortByPriority = { viewModel.setSortByPriority(!sortByPriority) },
+    onUpdateCallPriority = { callId, tag -> viewModel.updateCallPriorityTag(callId, tag) },
+    contactTagsByKey = contactTagsByKey,
+    selectedContactTag = selectedContactTag,
+    onSelectContactTag = { tag -> viewModel.setContactTagFilter(tag) },
+    onAddContactTag = { call, tag -> viewModel.addContactTagForCall(call, tag) },
+    onRemoveContactTag = { call, tag -> viewModel.removeContactTagForCall(call, tag) },
+    attachedRecordings = attachedRecordings,
+    onAttachRecording = { callId, uri, name -> viewModel.attachCallRecording(callId, uri, name) },
+    onClearRecording = { callId -> viewModel.clearCallRecording(callId) },
+    hubSpotSyncedCallIds = hubSpotSyncedCallIds,
+    sendingHubSpotCallIds = sendingHubSpotCallIds,
+    onSendToHubSpot = { call -> viewModel.sendCallToHubSpot(call) },
     onSyncLatest = { viewModel.fetchCallsFromSupabase() },
     onMarkReviewed = { callId -> viewModel.markCallReviewed(callId) },
     onTriggerEscalation = { call -> viewModel.triggerManualEscalation(call) },
-    onCallSelected = onCallSelected
+    onCallSelected = onCallSelected,
+    onScheduleCallback = onScheduleCallback
   )
 }
 
 /**
  * Stateless CallSummaryDashboard rendering latest Room call logs over an immersive wave background
- * with Material 3 pull-to-refresh support, call search, date range filtering, and 2-phone line filtering.
+ * with Material 3 pull-to-refresh support, call search, date range filtering, contact tags, recordings, and HubSpot sync.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -153,10 +182,27 @@ fun CallSummaryDashboard(
   businessPhonesConfig: BusinessPhonesConfig = BusinessPhonesConfig(),
   selectedPhoneLineFilter: BusinessLineId? = null,
   onSelectPhoneLineFilter: ((BusinessLineId) -> Unit)? = null,
+  selectedPriorityFilter: CallPriorityFilter? = null,
+  onSelectPriorityFilter: ((CallPriorityFilter) -> Unit)? = null,
+  sortByPriority: Boolean? = null,
+  onToggleSortByPriority: (() -> Unit)? = null,
+  onUpdateCallPriority: (Long, CallPriorityTag) -> Unit = { _, _ -> },
+  contactTagsByKey: Map<String, List<String>> = emptyMap(),
+  selectedContactTag: String? = null,
+  onSelectContactTag: ((String?) -> Unit)? = null,
+  onAddContactTag: ((CallEntity, String) -> Unit)? = null,
+  onRemoveContactTag: ((CallEntity, String) -> Unit)? = null,
+  attachedRecordings: Map<Long, AttachedCallRecording> = emptyMap(),
+  onAttachRecording: ((Long, String, String) -> Unit)? = null,
+  onClearRecording: ((Long) -> Unit)? = null,
+  hubSpotSyncedCallIds: Set<Long> = emptySet(),
+  sendingHubSpotCallIds: Set<Long> = emptySet(),
+  onSendToHubSpot: ((CallEntity) -> Unit)? = null,
   onSyncLatest: () -> Unit = {},
   onMarkReviewed: (Long) -> Unit = {},
   onTriggerEscalation: (CallEntity) -> Unit = {},
-  onCallSelected: (CallEntity) -> Unit = {}
+  onCallSelected: (CallEntity) -> Unit = {},
+  onScheduleCallback: (CallEntity) -> Unit = {}
 ) {
   val colors = OceanTheme.colors
   val pullToRefreshState = rememberPullToRefreshState()
@@ -166,12 +212,19 @@ fun CallSummaryDashboard(
   var localCustomStart by rememberSaveable { mutableStateOf<Long?>(null) }
   var localCustomEnd by rememberSaveable { mutableStateOf<Long?>(null) }
   var localPhoneLineFilter by rememberSaveable { mutableStateOf(BusinessLineId.ALL) }
+  var localPriorityFilter by rememberSaveable { mutableStateOf(CallPriorityFilter.ALL) }
+  var localSortByPriority by rememberSaveable { mutableStateOf(false) }
+  var localSelectedContactTag by rememberSaveable { mutableStateOf<String?>(null) }
+  var showPriorityFilters by rememberSaveable { mutableStateOf(false) }
 
   val activeSearchQuery = searchQuery ?: localSearchQuery
   val activeDateFilter = selectedDateFilter ?: localDateFilter
   val activeCustomStart = if (onSelectCustomDateRange != null) customStartDateUtcMillis else localCustomStart
   val activeCustomEnd = if (onSelectCustomDateRange != null) customEndDateUtcMillis else localCustomEnd
   val activePhoneLineFilter = selectedPhoneLineFilter ?: localPhoneLineFilter
+  val activePriorityFilter = selectedPriorityFilter ?: localPriorityFilter
+  val activeSortByPriority = sortByPriority ?: localSortByPriority
+  val activeContactTag = if (onSelectContactTag != null) selectedContactTag else localSelectedContactTag
 
   val handleSearchChange: (String) -> Unit = { updated ->
     if (onSearchQueryChange != null) onSearchQueryChange(updated) else localSearchQuery = updated
@@ -190,6 +243,15 @@ fun CallSummaryDashboard(
   val handlePhoneLineFilterChange: (BusinessLineId) -> Unit = { updated ->
     if (onSelectPhoneLineFilter != null) onSelectPhoneLineFilter(updated) else localPhoneLineFilter = updated
   }
+  val handlePriorityFilterChange: (CallPriorityFilter) -> Unit = { updated ->
+    if (onSelectPriorityFilter != null) onSelectPriorityFilter(updated) else localPriorityFilter = updated
+  }
+  val handleToggleSortByPriority: () -> Unit = {
+    if (onToggleSortByPriority != null) onToggleSortByPriority() else localSortByPriority = !localSortByPriority
+  }
+  val handleContactTagFilterChange: (String?) -> Unit = { tag ->
+    if (onSelectContactTag != null) onSelectContactTag(tag) else localSelectedContactTag = tag
+  }
 
   val filteredCalls = remember(
     calls,
@@ -197,18 +259,29 @@ fun CallSummaryDashboard(
     activeDateFilter,
     activeCustomStart,
     activeCustomEnd,
-    activePhoneLineFilter
+    activePhoneLineFilter,
+    activePriorityFilter,
+    activeSortByPriority,
+    contactTagsByKey,
+    activeContactTag
   ) {
-    calls.filter { call ->
-      CallFilterMatcher.matchesSearch(call, activeSearchQuery) &&
+    val baseFiltered = calls.filter { call ->
+      val callTags = ContactTagsStore.tagsForCall(contactTagsByKey, call)
+      CallFilterMatcher.matchesSearch(call, activeSearchQuery, callTags) &&
         CallFilterMatcher.matchesDateFilter(
           timestampMillis = call.timestamp,
           filter = activeDateFilter,
           customStartUtcMillis = activeCustomStart,
           customEndUtcMillis = activeCustomEnd
         ) &&
-        CallFilterMatcher.matchesPhoneLine(call, activePhoneLineFilter)
+        CallFilterMatcher.matchesPhoneLine(call, activePhoneLineFilter) &&
+        CallFilterMatcher.matchesContactTag(callTags, activeContactTag)
     }
+    CallPriorityMatcher.applyPriorityFilterAndSort(
+      calls = baseFiltered,
+      filter = activePriorityFilter,
+      sortByPriority = activeSortByPriority
+    )
   }
 
   val pendingCount = remember(filteredCalls) { filteredCalls.count { it.status == "PENDING_REVIEW" } }
@@ -300,6 +373,85 @@ fun CallSummaryDashboard(
                 containerColor = colors.deepBlue.copy(alpha = 0.9f),
                 showHeader = false
               )
+              if (onAddContactTag != null || onSelectContactTag != null || contactTagsByKey.isNotEmpty()) {
+                ContactTagFilterBar(
+                  selectedTag = activeContactTag,
+                  tagsByKey = contactTagsByKey,
+                  calls = calls,
+                  onSelectTag = handleContactTagFilterChange,
+                  chipTagPrefix = "summary_contact_tag_chip_",
+                  containerColor = colors.deepBlue.copy(alpha = 0.9f),
+                  showHeader = false
+                )
+              }
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                androidx.compose.material3.FilterChip(
+                  selected = showPriorityFilters || activePriorityFilter != CallPriorityFilter.ALL || activeSortByPriority,
+                  onClick = { showPriorityFilters = !showPriorityFilters },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.AutoMirrored.Filled.Label,
+                      contentDescription = null,
+                      modifier = Modifier.size(14.dp),
+                      tint = if (showPriorityFilters || activePriorityFilter != CallPriorityFilter.ALL || activeSortByPriority) {
+                        colors.abyss
+                      } else {
+                        colors.goldenSun
+                      }
+                    )
+                  },
+                  label = {
+                    Text(
+                      text = buildString {
+                        append("Priority Tags")
+                        if (activePriorityFilter != CallPriorityFilter.ALL) {
+                          append(": ${activePriorityFilter.label}")
+                        }
+                        if (activeSortByPriority) {
+                          append(" • Sorted")
+                        }
+                      },
+                      fontSize = 11.sp,
+                      fontWeight = FontWeight.SemiBold
+                    )
+                  },
+                  colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = colors.goldenSun,
+                    selectedLabelColor = colors.abyss,
+                    containerColor = colors.deepBlue.copy(alpha = 0.9f),
+                    labelColor = colors.textPrimary
+                  ),
+                  border = BorderStroke(
+                    width = 1.dp,
+                    color = if (showPriorityFilters || activePriorityFilter != CallPriorityFilter.ALL || activeSortByPriority) {
+                      Color.Transparent
+                    } else {
+                      colors.goldenSun.copy(alpha = 0.45f)
+                    }
+                  ),
+                  modifier = Modifier
+                    .defaultMinSize(minHeight = 40.dp)
+                    .testTag("summary_toggle_priority_filters_button")
+                )
+              }
+              AnimatedVisibility(
+                visible = showPriorityFilters || activePriorityFilter != CallPriorityFilter.ALL || activeSortByPriority
+              ) {
+                CallPriorityFilterBar(
+                  selectedPriority = activePriorityFilter,
+                  sortByPriority = activeSortByPriority,
+                  calls = calls,
+                  onSelectPriority = handlePriorityFilterChange,
+                  onToggleSortByPriority = handleToggleSortByPriority,
+                  chipTagPrefix = "summary_priority_filter_chip_",
+                  containerColor = colors.deepBlue.copy(alpha = 0.9f),
+                  showHeader = false
+                )
+              }
             }
           }
 
@@ -320,6 +472,9 @@ fun CallSummaryDashboard(
                   handleCustomRangeChange(null, null)
                   handleDateFilterChange(CallDateFilter.ALL)
                   handlePhoneLineFilterChange(BusinessLineId.ALL)
+                  handlePriorityFilterChange(CallPriorityFilter.ALL)
+                  handleContactTagFilterChange(null)
+                  if (activeSortByPriority) handleToggleSortByPriority()
                 }
               )
             }
@@ -328,14 +483,34 @@ fun CallSummaryDashboard(
               items = filteredCalls,
               key = { call -> call.id }
             ) { call ->
+              val callTags = ContactTagsStore.tagsForCall(contactTagsByKey, call)
+              val attachedRec = attachedRecordings[call.id]
               CallSummaryWaveItemCard(
                 call = call,
                 phonesConfig = businessPhonesConfig,
+                contactTags = callTags,
+                onAddContactTag = if (onAddContactTag != null) { tag -> onAddContactTag(call, tag) } else null,
+                onRemoveContactTag = if (onRemoveContactTag != null) { tag -> onRemoveContactTag(call, tag) } else null,
+                attachedRecording = attachedRec,
+                onAttachRecording = if (onAttachRecording != null) { uri, name -> onAttachRecording(call.id, uri, name) } else null,
+                onClearRecording = if (onClearRecording != null) { { onClearRecording(call.id) } } else null,
+                isHubSpotSynced = hubSpotSyncedCallIds.contains(call.id),
+                isSendingToHubSpot = sendingHubSpotCallIds.contains(call.id),
+                onSendToHubSpot = if (onSendToHubSpot != null) { { onSendToHubSpot(call) } } else null,
                 onClick = { onCallSelected(call) },
                 onMarkReviewed = { onMarkReviewed(call.id) },
-                onTriggerEscalation = { onTriggerEscalation(call) }
+                onTriggerEscalation = { onTriggerEscalation(call) },
+                onScheduleCallback = { onScheduleCallback(call) },
+                onUpdatePriority = { tag -> onUpdateCallPriority(call.id, tag) }
               )
             }
+          }
+
+          item(key = "wave_visual_call_trends") {
+            CallTrendsCard(
+              calls = filteredCalls,
+              phonesConfig = businessPhonesConfig
+            )
           }
 
           item(key = "bottom_wave_spacer") {
@@ -571,7 +746,7 @@ private fun WaveSummaryHeaderCard(
       .fillMaxWidth()
       .testTag("call_summary_header_card")
   ) {
-    Column(modifier = Modifier.padding(16.dp)) {
+    Column(modifier = Modifier.padding(12.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -579,19 +754,19 @@ private fun WaveSummaryHeaderCard(
         Surface(
           shape = CircleShape,
           color = colors.turquoise.copy(alpha = 0.2f),
-          modifier = Modifier.size(44.dp)
+          modifier = Modifier.size(40.dp)
         ) {
           Box(contentAlignment = Alignment.Center) {
             Icon(
               imageVector = Icons.Default.Waves,
               contentDescription = "Ocean Wave Summary",
               tint = colors.turquoise,
-              modifier = Modifier.size(24.dp)
+              modifier = Modifier.size(22.dp)
             )
           }
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(10.dp))
 
         Column(modifier = Modifier.weight(1f)) {
           Text(
@@ -652,7 +827,7 @@ private fun WaveSummaryHeaderCard(
         }
       }
 
-      Spacer(modifier = Modifier.height(14.dp))
+      Spacer(modifier = Modifier.height(8.dp))
 
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -853,7 +1028,18 @@ fun CallSummaryWaveItemCard(
   onMarkReviewed: () -> Unit,
   onTriggerEscalation: () -> Unit,
   modifier: Modifier = Modifier,
-  phonesConfig: BusinessPhonesConfig = BusinessPhonesConfig()
+  phonesConfig: BusinessPhonesConfig = BusinessPhonesConfig(),
+  contactTags: List<String> = emptyList(),
+  onAddContactTag: ((String) -> Unit)? = null,
+  onRemoveContactTag: ((String) -> Unit)? = null,
+  attachedRecording: AttachedCallRecording? = null,
+  onAttachRecording: ((String, String) -> Unit)? = null,
+  onClearRecording: (() -> Unit)? = null,
+  isHubSpotSynced: Boolean = false,
+  isSendingToHubSpot: Boolean = false,
+  onSendToHubSpot: (() -> Unit)? = null,
+  onScheduleCallback: () -> Unit = {},
+  onUpdatePriority: ((CallPriorityTag) -> Unit)? = null
 ) {
   val colors = OceanTheme.colors
   var isExpanded by remember { mutableStateOf(false) }
@@ -933,7 +1119,11 @@ fun CallSummaryWaveItemCard(
         Spacer(modifier = Modifier.width(8.dp))
 
         Column(horizontalAlignment = Alignment.End) {
-          UrgencyBadge(urgency = call.urgency)
+          InteractivePriorityTagBadge(
+            urgency = call.urgency,
+            onSelectPriority = onUpdatePriority,
+            tagTestId = "priority_tag_badge_${call.id}"
+          )
           Spacer(modifier = Modifier.height(4.dp))
           CallLineBadge(receivingLine = call.receivingLine, phonesConfig = phonesConfig)
         }
@@ -1002,42 +1192,15 @@ fun CallSummaryWaveItemCard(
         }
       }
 
-      AnimatedVisibility(visible = isExpanded) {
-        Column(modifier = Modifier.padding(top = 10.dp)) {
-          Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = colors.abyss.copy(alpha = 0.78f),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Column(modifier = Modifier.padding(10.dp)) {
-              Text(
-                text = "Caller Asked:",
-                color = colors.cyan,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold
-              )
-              Text(
-                text = "\"${call.customerQuestion}\"",
-                color = colors.textPrimary,
-                fontSize = 12.sp,
-                fontStyle = FontStyle.Italic
-              )
-              Spacer(modifier = Modifier.height(6.dp))
-              Text(
-                text = "AI Surfer Reply:",
-                color = colors.turquoise,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold
-              )
-              Text(
-                text = call.aiResponse,
-                color = colors.textSecondary,
-                fontSize = 12.sp,
-                lineHeight = 16.sp
-              )
-            }
-          }
-        }
+      if (contactTags.isNotEmpty() || onAddContactTag != null) {
+        Spacer(modifier = Modifier.height(8.dp))
+        ContactTagsRow(
+          call = call,
+          tags = contactTags,
+          onAddTag = onAddContactTag,
+          onRemoveTag = onRemoveContactTag,
+          tagPrefix = "summary_contact_tags_${call.id}"
+        )
       }
 
       Spacer(modifier = Modifier.height(10.dp))
@@ -1098,6 +1261,19 @@ fun CallSummaryWaveItemCard(
         }
 
         IconButton(
+          onClick = onScheduleCallback,
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag("summary_schedule_button_${call.id}")
+        ) {
+          Icon(
+            imageVector = Icons.Default.EventAvailable,
+            contentDescription = "Schedule callback for ${call.callerName}",
+            tint = colors.turquoise
+          )
+        }
+
+        IconButton(
           onClick = { isExpanded = !isExpanded },
           modifier = Modifier
             .minimumInteractiveComponentSize()
@@ -1108,6 +1284,89 @@ fun CallSummaryWaveItemCard(
             contentDescription = if (isExpanded) "Collapse call details" else "Expand call details",
             tint = colors.cyan
           )
+        }
+      }
+
+      AnimatedVisibility(visible = isExpanded) {
+        Column(
+          modifier = Modifier.padding(top = 10.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = colors.abyss.copy(alpha = 0.78f),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(modifier = Modifier.padding(10.dp)) {
+              Text(
+                text = "Caller Asked:",
+                color = colors.cyan,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+              )
+              Text(
+                text = "\"${call.customerQuestion}\"",
+                color = colors.textPrimary,
+                fontSize = 12.sp,
+                fontStyle = FontStyle.Italic
+              )
+              Spacer(modifier = Modifier.height(6.dp))
+              Text(
+                text = "AI Surfer Reply:",
+                color = colors.turquoise,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+              )
+              Text(
+                text = call.aiResponse,
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+              )
+            }
+          }
+
+          CallRecordingPlayer(
+            call = call,
+            attachedRecording = attachedRecording,
+            onAttachRecording = onAttachRecording,
+            onClearRecording = onClearRecording,
+            tagPrefix = "summary_recording_player_${call.id}"
+          )
+        }
+      }
+
+      if (onSendToHubSpot != null) {
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedButton(
+          onClick = onSendToHubSpot,
+          enabled = !isSendingToHubSpot,
+          border = BorderStroke(
+            1.dp,
+            if (isHubSpotSynced) colors.seaGreen.copy(alpha = 0.7f) else colors.sunsetOrange.copy(alpha = 0.75f)
+          ),
+          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("summary_hubspot_button_${call.id}")
+        ) {
+          if (isSendingToHubSpot) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(15.dp),
+              color = colors.sunsetOrange,
+              strokeWidth = 2.dp
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Sending to HubSpot...", color = colors.sunsetOrange, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+          } else {
+            Text(
+              text = if (isHubSpotSynced) "HubSpot ✓" else "Send to HubSpot CRM",
+              color = if (isHubSpotSynced) colors.seaGreen else colors.sunsetOrange,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold
+            )
+          }
         }
       }
     }

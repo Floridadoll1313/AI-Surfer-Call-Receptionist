@@ -13,6 +13,32 @@ data class ChatGptConfig(
   val isEnabled: Boolean = true
 )
 
+data class HubSpotConfig(
+  val accessToken: String = "",
+  val isEnabled: Boolean = true,
+  val autoSyncCalls: Boolean = false
+) {
+  companion object {
+    const val PLACEHOLDER_ACCESS_TOKEN = "HUBSPOT_ACCESS_TOKEN_DEFAULT_VALUE"
+
+    fun sanitizeToken(raw: String?): String {
+      val trimmed = raw?.trim().orEmpty()
+      return if (trimmed.isBlank() || trimmed == PLACEHOLDER_ACCESS_TOKEN) "" else trimmed
+    }
+
+    fun defaultAccessToken(): String = sanitizeToken(BuildConfig.HUBSPOT_ACCESS_TOKEN)
+
+    fun hasConfiguredBuildConfigToken(): Boolean = defaultAccessToken().isNotBlank()
+
+    fun resolveEffectiveToken(overrideToken: String?, isEnabled: Boolean = true): String {
+      if (!isEnabled) return ""
+      val cleanOverride = sanitizeToken(overrideToken)
+      return cleanOverride.ifBlank { defaultAccessToken() }
+    }
+  }
+}
+
+
 data class SupabaseConfig(
   val projectUrl: String = defaultProjectUrl(),
   val anonKey: String = defaultPublishableKey(),
@@ -22,9 +48,23 @@ data class SupabaseConfig(
   companion object {
     const val PLACEHOLDER_PUBLISHABLE_KEY = "VITE_SUPABASE_PUBLISHABLE_KEY_DEFAULT_VALUE"
     const val DEFAULT_PROJECT_URL = "https://pdbpmnnjhzrfezfmvami.supabase.co"
+    private val SUPABASE_HOST_REGEX = Regex("^https?://([a-zA-Z0-9-]+)\\.supabase\\.", RegexOption.IGNORE_CASE)
+
+    fun sanitizeProjectUrl(rawUrl: String?): String {
+      val trimmed = rawUrl?.trim().orEmpty()
+      if (trimmed.isBlank()) return DEFAULT_PROJECT_URL
+      val supabaseMatch = SUPABASE_HOST_REGEX.find(trimmed)
+      if (supabaseMatch != null) {
+        val projectRef = supabaseMatch.groupValues[1]
+        if (projectRef.isNotBlank()) {
+          return "https://$projectRef.supabase.co"
+        }
+      }
+      return trimmed.trimEnd('/')
+    }
 
     fun defaultProjectUrl(): String {
-      return BuildConfig.VITE_SUPABASE_URL.trim().ifBlank { DEFAULT_PROJECT_URL }
+      return sanitizeProjectUrl(BuildConfig.VITE_SUPABASE_URL)
     }
 
     fun defaultPublishableKey(): String {
@@ -40,9 +80,9 @@ data class GitHubWebsiteConfig(
   val repoName: String = "AISurfer-",
   val repoOwner: String = "otdaisurfer",
   val repoUrl: String = "https://github.com/otdaisurfer/AISurfer-",
-  val websiteUrl: String = "https://otdaisurfer.surf",
+  val websiteUrl: String = "https://aisurferotd.pages.dev",
   val branch: String = "main",
-  val lastDeploymentStatus: String = "Connected: otdaisurfer/AISurfer- (Live on otdaisurfer.surf)",
+  val lastDeploymentStatus: String = "Connected: otdaisurfer/AISurfer- (Live on https://aisurferotd.pages.dev)",
   val autoDeployOnUpdate: Boolean = true
 )
 
@@ -80,9 +120,9 @@ enum class BusinessLineId(val id: String, val shortLabel: String) {
 data class BusinessPhonesConfig(
   val activeDeviceLine: BusinessLineId = BusinessLineId.PHONE_1,
   val phone1Label: String = "Main Business Cell",
-  val phone1Number: String = "",
+  val phone1Number: String = "8438704590",
   val phone2Label: String = "Secondary / Backup Cell",
-  val phone2Number: String = "",
+  val phone2Number: String = "+18432177075",
   val crossPhoneAlertsEnabled: Boolean = true,
   val phone1Verified: Boolean = false,
   val phone1VerifiedAt: Long = 0L,
@@ -191,7 +231,7 @@ object SupabaseSchemaGenerator {
     return """
 -- ====================================================================
 -- OCEAN TIDE DROP AI SURFER - SUPABASE POSTGRESQL DATABASE SCHEMAS
--- Ocean Surfer Schema for https://otdaisurfer.surf (Repo: otdaisurfer/AISurfer-)
+-- Ocean Surfer Schema for https://aisurferotd.pages.dev (Repo: otdaisurfer/AISurfer-)
 -- ====================================================================
 
 -- 1. Enable UUID Extension
@@ -243,7 +283,7 @@ SELECT
     escalation_notes
 FROM public.calls;
 
--- 3. AI Surfboard & Solutions Catalog (otdaisurfer.surf)
+-- 3. AI Surfboard & Solutions Catalog (aisurferotd.pages.dev)
 CREATE TABLE IF NOT EXISTS public.surf_products_catalog (
     id BIGSERIAL PRIMARY KEY,
     name VARCHAR(150) NOT NULL,
@@ -330,6 +370,9 @@ object IntegrationPrefsStore {
   private const val KEY_CHATGPT_API_KEY = "chatgpt_api_key"
   private const val KEY_CHATGPT_MODEL = "chatgpt_model"
   private const val KEY_CHATGPT_ENABLED = "chatgpt_enabled"
+  private const val KEY_HUBSPOT_TOKEN = "hubspot_access_token"
+  private const val KEY_HUBSPOT_ENABLED = "hubspot_enabled"
+  private const val KEY_HUBSPOT_AUTO_SYNC = "hubspot_auto_sync_calls"
   private const val KEY_ACTIVE_DEVICE_LINE = "active_device_line"
   private const val KEY_PHONE_1_LABEL = "phone_1_label"
   private const val KEY_PHONE_1_NUMBER = "phone_1_number"
@@ -420,6 +463,24 @@ object IntegrationPrefsStore {
     )
   }
 
+  fun saveHubSpotConfig(context: Context, config: HubSpotConfig) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+      .putString(KEY_HUBSPOT_TOKEN, config.accessToken.trim())
+      .putBoolean(KEY_HUBSPOT_ENABLED, config.isEnabled)
+      .putBoolean(KEY_HUBSPOT_AUTO_SYNC, config.autoSyncCalls)
+      .apply()
+  }
+
+  fun loadHubSpotConfig(context: Context): HubSpotConfig {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val defaults = HubSpotConfig()
+    return HubSpotConfig(
+      accessToken = prefs.getString(KEY_HUBSPOT_TOKEN, defaults.accessToken)?.trim() ?: defaults.accessToken,
+      isEnabled = prefs.getBoolean(KEY_HUBSPOT_ENABLED, defaults.isEnabled),
+      autoSyncCalls = prefs.getBoolean(KEY_HUBSPOT_AUTO_SYNC, defaults.autoSyncCalls)
+    )
+  }
+
   fun saveOceanPalette(context: Context, palette: OceanPalette) {
     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
       .putString(KEY_OCEAN_PALETTE, palette.name)
@@ -451,7 +512,7 @@ object IntegrationPrefsStore {
     ) {
       defaults.projectUrl
     } else {
-      storedUrl
+      SupabaseConfig.sanitizeProjectUrl(storedUrl)
     }
     val resolvedKey = if (storedKey.isNullOrBlank() || storedKey.contains("oceantidedrop_mock_anon_key")) {
       defaults.anonKey
@@ -489,6 +550,86 @@ object IntegrationPrefsStore {
       webhookUrl = prefs.getString(KEY_ESCALATION_WEBHOOK, defaults.webhookUrl) ?: defaults.webhookUrl,
       autoOpenEmailComposer = prefs.getBoolean(KEY_ESCALATION_AUTO_EMAIL, defaults.autoOpenEmailComposer),
       escalateOnHighUrgency = prefs.getBoolean(KEY_ESCALATION_HIGH_URGENCY, defaults.escalateOnHighUrgency)
+    )
+  }
+
+  private const val KEY_NOTIF_ENABLED = "call_notif_enabled"
+  private const val KEY_NOTIF_SCOPE = "call_notif_priority_scope"
+  private const val KEY_NOTIF_PHONE_1 = "call_notif_phone_1"
+  private const val KEY_NOTIF_PHONE_2 = "call_notif_phone_2"
+  private const val KEY_NOTIF_VIBRATE = "call_notif_vibrate"
+  private const val KEY_NOTIF_QUIET_ENABLED = "call_notif_quiet_enabled"
+  private const val KEY_NOTIF_QUIET_START = "call_notif_quiet_start"
+  private const val KEY_NOTIF_QUIET_END = "call_notif_quiet_end"
+  private const val KEY_NOTIF_VIP_BYPASS = "call_notif_vip_bypass"
+
+  fun saveNotificationSettings(
+    context: Context,
+    settings: com.example.notifications.CallNotificationSettings
+  ) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+      .putBoolean(KEY_NOTIF_ENABLED, settings.notificationsEnabled)
+      .putString(KEY_NOTIF_SCOPE, settings.priorityScope.id)
+      .putBoolean(KEY_NOTIF_PHONE_1, settings.notifyPhone1)
+      .putBoolean(KEY_NOTIF_PHONE_2, settings.notifyPhone2)
+      .putBoolean(KEY_NOTIF_VIBRATE, settings.vibrateEnabled)
+      .putBoolean(KEY_NOTIF_QUIET_ENABLED, settings.quietHoursEnabled)
+      .putInt(KEY_NOTIF_QUIET_START, settings.quietHoursStartHour.coerceIn(0, 23))
+      .putInt(KEY_NOTIF_QUIET_END, settings.quietHoursEndHour.coerceIn(0, 23))
+      .putBoolean(KEY_NOTIF_VIP_BYPASS, settings.bypassQuietHoursForUrgentVip)
+      .apply()
+  }
+
+  fun loadNotificationSettings(
+    context: Context
+  ): com.example.notifications.CallNotificationSettings {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val defaults = com.example.notifications.CallNotificationSettings()
+    val rawScope = prefs.getString(KEY_NOTIF_SCOPE, defaults.priorityScope.id)
+    return com.example.notifications.CallNotificationSettings(
+      notificationsEnabled = prefs.getBoolean(KEY_NOTIF_ENABLED, defaults.notificationsEnabled),
+      priorityScope = com.example.notifications.CallNotificationPriorityScope.fromId(rawScope),
+      notifyPhone1 = prefs.getBoolean(KEY_NOTIF_PHONE_1, defaults.notifyPhone1),
+      notifyPhone2 = prefs.getBoolean(KEY_NOTIF_PHONE_2, defaults.notifyPhone2),
+      vibrateEnabled = prefs.getBoolean(KEY_NOTIF_VIBRATE, defaults.vibrateEnabled),
+      quietHoursEnabled = prefs.getBoolean(KEY_NOTIF_QUIET_ENABLED, defaults.quietHoursEnabled),
+      quietHoursStartHour = prefs.getInt(KEY_NOTIF_QUIET_START, defaults.quietHoursStartHour).coerceIn(0, 23),
+      quietHoursEndHour = prefs.getInt(KEY_NOTIF_QUIET_END, defaults.quietHoursEndHour).coerceIn(0, 23),
+      bypassQuietHoursForUrgentVip = prefs.getBoolean(KEY_NOTIF_VIP_BYPASS, defaults.bypassQuietHoursForUrgentVip)
+    )
+  }
+
+  private const val KEY_BIO_LOCK_CALLS = "biometric_lock_call_logs"
+  private const val KEY_BIO_LOCK_AI_SETTINGS = "biometric_lock_ai_settings"
+  private const val KEY_BIO_ALLOW_CREDENTIAL = "biometric_allow_device_credential"
+  private const val KEY_BIO_REQUIRE_LAUNCH = "biometric_require_unlock_on_launch"
+  private const val KEY_BIO_RELOCK_POLICY = "biometric_relock_policy"
+
+  fun saveBiometricSecuritySettings(
+    context: Context,
+    settings: com.example.security.BiometricSecuritySettings
+  ) {
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+      .putBoolean(KEY_BIO_LOCK_CALLS, settings.lockCallLogs)
+      .putBoolean(KEY_BIO_LOCK_AI_SETTINGS, settings.lockAiSettings)
+      .putBoolean(KEY_BIO_ALLOW_CREDENTIAL, settings.allowDeviceCredential)
+      .putBoolean(KEY_BIO_REQUIRE_LAUNCH, settings.requireUnlockOnLaunch)
+      .putString(KEY_BIO_RELOCK_POLICY, settings.relockPolicy.id)
+      .apply()
+  }
+
+  fun loadBiometricSecuritySettings(
+    context: Context
+  ): com.example.security.BiometricSecuritySettings {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val defaults = com.example.security.BiometricSecuritySettings()
+    val rawPolicy = prefs.getString(KEY_BIO_RELOCK_POLICY, defaults.relockPolicy.id)
+    return com.example.security.BiometricSecuritySettings(
+      lockCallLogs = prefs.getBoolean(KEY_BIO_LOCK_CALLS, defaults.lockCallLogs),
+      lockAiSettings = prefs.getBoolean(KEY_BIO_LOCK_AI_SETTINGS, defaults.lockAiSettings),
+      allowDeviceCredential = prefs.getBoolean(KEY_BIO_ALLOW_CREDENTIAL, defaults.allowDeviceCredential),
+      requireUnlockOnLaunch = prefs.getBoolean(KEY_BIO_REQUIRE_LAUNCH, defaults.requireUnlockOnLaunch),
+      relockPolicy = com.example.security.BiometricRelockPolicy.fromId(rawPolicy)
     )
   }
 }

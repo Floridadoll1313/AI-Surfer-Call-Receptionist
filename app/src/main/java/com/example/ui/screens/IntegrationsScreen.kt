@@ -46,6 +46,8 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -82,11 +84,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,10 +106,22 @@ import com.example.ai.OpenAiClient
 import com.example.auth.GoogleSignInButton
 import com.example.auth.GoogleSignInManager
 import com.example.integrations.BusinessLineId
+import com.example.integrations.HubSpotConfig
+import com.example.integrations.HubSpotConnectionState
 import com.example.integrations.SupabaseConnectionState
 import com.example.integrations.SupabaseSchemaGenerator
 import com.example.integrations.TeamSetupCodec
+import com.example.security.BiometricHardwareStatus
+import com.example.telephony.CallInterceptionPipeline
 import com.example.ui.OceanSurferViewModel
+import com.example.ui.components.BiometricLockGate
+import com.example.ui.components.BiometricSecurityCard
+import com.example.ui.components.CallNotificationSettingsCard
+import com.example.ui.components.CompactNumericKeypad
+import com.example.ui.components.NumberPadToggleIconButton
+import com.example.ui.components.NumericKeypadMode
+import com.example.ui.input.deduplicateHardwareKeyEvents
+import com.example.ui.input.rememberDeduplicatedOnValueChange
 import com.example.ui.components.OceanWaveHeader
 import com.example.ui.components.PhoneVerificationCard
 import com.example.ui.theme.OceanPalette
@@ -111,16 +130,27 @@ import com.example.ui.theme.OceanTheme
 @Composable
 fun IntegrationsScreen(
   viewModel: OceanSurferViewModel,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  isAiSettingsLocked: Boolean = false,
+  biometricHardwareStatus: BiometricHardwareStatus = BiometricHardwareStatus.NONE_ENROLLED,
+  biometricAuthError: String? = null,
+  onUnlockAiSettings: () -> Unit = {}
 ) {
   val chatGptConfig by viewModel.chatGptConfig.collectAsStateWithLifecycle()
   val supabaseConfig by viewModel.supabaseConfig.collectAsStateWithLifecycle()
   val supabaseConnState by viewModel.supabaseConnectionState.collectAsStateWithLifecycle()
   val isFetchingSupabase by viewModel.isFetchingFromSupabase.collectAsStateWithLifecycle()
   val gitHubConfig by viewModel.gitHubConfig.collectAsStateWithLifecycle()
+  val hubSpotConfig by viewModel.hubSpotConfig.collectAsStateWithLifecycle()
+  val hubSpotConnState by viewModel.hubSpotConnectionState.collectAsStateWithLifecycle()
+  val hubSpotSyncedIds by viewModel.hubSpotSyncedCallIds.collectAsStateWithLifecycle()
+  val allCalls by viewModel.calls.collectAsStateWithLifecycle()
   val businessPhonesConfig by viewModel.businessPhonesConfig.collectAsStateWithLifecycle()
   val phoneVerificationState by viewModel.phoneVerificationState.collectAsStateWithLifecycle()
   val escalationConfig by viewModel.escalationTriggerConfig.collectAsStateWithLifecycle()
+  val notificationSettings by viewModel.notificationSettings.collectAsStateWithLifecycle()
+  val biometricSettings by viewModel.biometricSettings.collectAsStateWithLifecycle()
+  val isBiometricSessionUnlocked by viewModel.isBiometricSessionUnlocked.collectAsStateWithLifecycle()
   val googleAccountState by viewModel.googleAccountState.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
@@ -164,6 +194,9 @@ fun IntegrationsScreen(
   var selectedModel by remember(chatGptConfig.model) { mutableStateOf(chatGptConfig.model) }
   var showApiKey by remember { mutableStateOf(false) }
 
+  var hubSpotTokenInput by remember(hubSpotConfig.accessToken) { mutableStateOf(hubSpotConfig.accessToken) }
+  var showHubSpotToken by remember { mutableStateOf(false) }
+
   var supabaseUrlInput by remember(supabaseConfig.projectUrl) { mutableStateOf(supabaseConfig.projectUrl) }
   var supabaseKeyInput by remember(supabaseConfig.anonKey) { mutableStateOf(supabaseConfig.anonKey) }
   var showSupabaseKey by remember { mutableStateOf(false) }
@@ -171,6 +204,7 @@ fun IntegrationsScreen(
 
   val isGeminiReady = remember { GeminiAiService.isFirebaseAvailable(context) }
   val isOpenAiSecretConfigured = remember { OpenAiClient.hasConfiguredBuildConfigKey() }
+  val isHubSpotSecretConfigured = remember { HubSpotConfig.hasConfiguredBuildConfigToken() }
 
   fun readClipboardText(): String? {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
@@ -187,6 +221,29 @@ fun IntegrationsScreen(
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
     viewModel.showSnackbar("$label copied to clipboard!")
+  }
+
+  if (isAiSettingsLocked) {
+    Column(
+      modifier = modifier
+        .fillMaxSize()
+        .background(colors.abyss)
+    ) {
+      OceanWaveHeader(
+        title = "2-Phone Setup & Settings",
+        subtitle = "Protected by FaceID / Fingerprint Authentication"
+      )
+      BiometricLockGate(
+        title = "AI Receptionist Settings Locked",
+        subtitle = "Verify FaceID, Fingerprint, or your Android screen lock to configure AI API keys, phone lines, notification rules, and security preferences.",
+        hardwareStatus = biometricHardwareStatus,
+        errorMessage = biometricAuthError,
+        onUnlockWithBiometrics = onUnlockAiSettings,
+        testTagPrefix = "settings_biometric_gate",
+        modifier = Modifier.weight(1f)
+      )
+    }
+    return
   }
 
   Column(
@@ -206,6 +263,58 @@ fun IntegrationsScreen(
         .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
+      if (biometricSettings.lockAiSettings && biometricHardwareStatus == BiometricHardwareStatus.READY) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = colors.deepBlue,
+          border = BorderStroke(1.dp, colors.seaGreen.copy(alpha = 0.5f)),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.LockOpen,
+                contentDescription = null,
+                tint = colors.seaGreen,
+                modifier = Modifier.size(18.dp)
+              )
+              Text(
+                text = "Biometric Session Unlocked",
+                color = colors.seaGreen,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+              )
+            }
+            OutlinedButton(
+              onClick = { viewModel.lockBiometricSession() },
+              border = BorderStroke(1.dp, colors.goldenSun),
+              shape = RoundedCornerShape(8.dp),
+              modifier = Modifier
+                .defaultMinSize(minHeight = 40.dp)
+                .testTag("lock_ai_settings_now_button")
+            ) {
+              Icon(
+                imageVector = Icons.Default.Lock,
+                contentDescription = null,
+                tint = colors.goldenSun,
+                modifier = Modifier.size(14.dp)
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("Lock Now", color = colors.goldenSun, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+      }
+
       // GOOGLE ACCOUNT SIGN-IN (Credential Manager + Firebase Auth)
       Card(
         modifier = Modifier
@@ -503,16 +612,22 @@ fun IntegrationsScreen(
 
           Spacer(modifier = Modifier.height(10.dp))
 
+          var showPhone1NumPad by remember { mutableStateOf(false) }
+          var showPhone2NumPad by remember { mutableStateOf(false) }
+          val keyboardController = LocalSoftwareKeyboardController.current
+
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
+            val deduplicatedP1LabelChange = rememberDeduplicatedOnValueChange(phone1LabelInput) { phone1LabelInput = it }
             OutlinedTextField(
               value = phone1LabelInput,
-              onValueChange = { phone1LabelInput = it },
+              onValueChange = deduplicatedP1LabelChange,
               label = { Text("Phone 1 Name", fontSize = 11.sp) },
               singleLine = true,
-              modifier = Modifier.weight(1f).testTag("phone1_label_input"),
+              keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
+              modifier = Modifier.weight(1f).deduplicateHardwareKeyEvents().testTag("phone1_label_input"),
               colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.turquoise,
                 unfocusedBorderColor = colors.teal,
@@ -520,13 +635,30 @@ fun IntegrationsScreen(
                 unfocusedTextColor = colors.textPrimary
               )
             )
+            val deduplicatedP1NumChange = rememberDeduplicatedOnValueChange(phone1NumberInput) { phone1NumberInput = it }
             OutlinedTextField(
               value = phone1NumberInput,
-              onValueChange = { phone1NumberInput = it },
+              onValueChange = deduplicatedP1NumChange,
               label = { Text("Phone 1 Number", fontSize = 11.sp) },
               placeholder = { Text("(808) 555-...", fontSize = 11.sp) },
               singleLine = true,
-              modifier = Modifier.weight(1f).testTag("phone1_number_input"),
+              keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Phone,
+                imeAction = ImeAction.Next,
+                autoCorrectEnabled = false
+              ),
+              trailingIcon = {
+                NumberPadToggleIconButton(
+                  isOpen = showPhone1NumPad,
+                  onToggle = { showPhone1NumPad = !showPhone1NumPad },
+                  tag = "phone1_number_numpad_toggle"
+                )
+              },
+              modifier = Modifier
+                .weight(1f)
+                .deduplicateHardwareKeyEvents()
+                .onFocusChanged { if (it.isFocused) keyboardController?.show() }
+                .testTag("phone1_number_input"),
               colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.turquoise,
                 unfocusedBorderColor = colors.teal,
@@ -535,6 +667,14 @@ fun IntegrationsScreen(
               )
             )
           }
+          CompactNumericKeypad(
+            visible = showPhone1NumPad,
+            mode = NumericKeypadMode.PHONE,
+            currentValue = phone1NumberInput,
+            onValueChange = { phone1NumberInput = it },
+            onDismiss = { showPhone1NumPad = false },
+            tagPrefix = "phone1_number"
+          )
 
           Spacer(modifier = Modifier.height(8.dp))
 
@@ -542,12 +682,14 @@ fun IntegrationsScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
+            val deduplicatedP2LabelChange = rememberDeduplicatedOnValueChange(phone2LabelInput) { phone2LabelInput = it }
             OutlinedTextField(
               value = phone2LabelInput,
-              onValueChange = { phone2LabelInput = it },
+              onValueChange = deduplicatedP2LabelChange,
               label = { Text("Phone 2 Name", fontSize = 11.sp) },
               singleLine = true,
-              modifier = Modifier.weight(1f).testTag("phone2_label_input"),
+              keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
+              modifier = Modifier.weight(1f).deduplicateHardwareKeyEvents().testTag("phone2_label_input"),
               colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.turquoise,
                 unfocusedBorderColor = colors.teal,
@@ -555,13 +697,30 @@ fun IntegrationsScreen(
                 unfocusedTextColor = colors.textPrimary
               )
             )
+            val deduplicatedP2NumChange = rememberDeduplicatedOnValueChange(phone2NumberInput) { phone2NumberInput = it }
             OutlinedTextField(
               value = phone2NumberInput,
-              onValueChange = { phone2NumberInput = it },
+              onValueChange = deduplicatedP2NumChange,
               label = { Text("Phone 2 Number", fontSize = 11.sp) },
               placeholder = { Text("(808) 555-...", fontSize = 11.sp) },
               singleLine = true,
-              modifier = Modifier.weight(1f).testTag("phone2_number_input"),
+              keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Phone,
+                imeAction = ImeAction.Done,
+                autoCorrectEnabled = false
+              ),
+              trailingIcon = {
+                NumberPadToggleIconButton(
+                  isOpen = showPhone2NumPad,
+                  onToggle = { showPhone2NumPad = !showPhone2NumPad },
+                  tag = "phone2_number_numpad_toggle"
+                )
+              },
+              modifier = Modifier
+                .weight(1f)
+                .deduplicateHardwareKeyEvents()
+                .onFocusChanged { if (it.isFocused) keyboardController?.show() }
+                .testTag("phone2_number_input"),
               colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.turquoise,
                 unfocusedBorderColor = colors.teal,
@@ -570,6 +729,14 @@ fun IntegrationsScreen(
               )
             )
           }
+          CompactNumericKeypad(
+            visible = showPhone2NumPad,
+            mode = NumericKeypadMode.PHONE,
+            currentValue = phone2NumberInput,
+            onValueChange = { phone2NumberInput = it },
+            onDismiss = { showPhone2NumPad = false },
+            tagPrefix = "phone2_number"
+          )
 
           Spacer(modifier = Modifier.height(8.dp))
 
@@ -735,11 +902,13 @@ fun IntegrationsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
               ) {
+                val deduplicatedTeamCodeChange = rememberDeduplicatedOnValueChange(teamCodeInput) { teamCodeInput = it }
                 OutlinedTextField(
                   value = teamCodeInput,
-                  onValueChange = { teamCodeInput = it },
+                  onValueChange = deduplicatedTeamCodeChange,
                   placeholder = { Text("Paste OTDSURFER1:... code here", fontSize = 11.sp) },
                   singleLine = true,
+                  keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                   trailingIcon = {
                     IconButton(
                       onClick = {
@@ -756,7 +925,7 @@ fun IntegrationsScreen(
                       Icon(imageVector = Icons.Default.ContentPaste, contentDescription = "Paste Team Code", tint = colors.turquoise)
                     }
                   },
-                  modifier = Modifier.weight(1f).testTag("team_code_input"),
+                  modifier = Modifier.weight(1f).deduplicateHardwareKeyEvents().testTag("team_code_input"),
                   colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = colors.turquoise,
                     unfocusedBorderColor = colors.teal,
@@ -915,6 +1084,34 @@ fun IntegrationsScreen(
         }
       }
 
+      // BIOMETRIC SECURITY (FaceID / Fingerprint App Lock for Call Logs & AI Settings)
+      BiometricSecurityCard(
+        settings = biometricSettings,
+        hardwareStatus = biometricHardwareStatus,
+        isSessionUnlocked = isBiometricSessionUnlocked,
+        onUpdateSettings = { updated -> viewModel.updateBiometricSettings(updated) },
+        onLockNow = { viewModel.lockBiometricSession() },
+        onVerifyNow = onUnlockAiSettings
+      )
+
+      // CALL NOTIFICATION SETTINGS (Priority Scope, Quiet Hours, 2-Phone Routing, Email & System Channel)
+      CallNotificationSettingsCard(
+        notificationSettings = notificationSettings,
+        escalationConfig = escalationConfig,
+        phonesConfig = businessPhonesConfig,
+        onUpdateNotificationSettings = { updated -> viewModel.updateNotificationSettings(updated) },
+        onUpdateEscalationConfig = { enabled, channel, email, webhookUrl, escalateHigh ->
+          viewModel.updateEscalationTriggerConfig(
+            isEnabled = enabled,
+            alertChannel = channel,
+            targetEmail = email,
+            webhookUrl = webhookUrl,
+            escalateOnHighUrgency = escalateHigh
+          )
+        },
+        onFeedbackMessage = { msg -> viewModel.showSnackbar(msg) }
+      )
+
       // 0. Dynamic Ocean Theme Switcher (ThemeProvider)
       OceanThemeSwitcherCard(
         activePalette = themeController.currentPalette,
@@ -1047,12 +1244,15 @@ fun IntegrationsScreen(
 
           Spacer(modifier = Modifier.height(4.dp))
 
+          val deduplicatedApiKeyChange = rememberDeduplicatedOnValueChange(apiKeyInput) { apiKeyInput = it }
           OutlinedTextField(
             value = apiKeyInput,
-            onValueChange = { apiKeyInput = it },
+            onValueChange = deduplicatedApiKeyChange,
             placeholder = { Text("sk-proj-...", color = colors.textSecondary.copy(alpha = 0.6f)) },
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
             modifier = Modifier
               .fillMaxWidth()
+              .deduplicateHardwareKeyEvents()
               .testTag("chatgpt_api_key_input"),
             singleLine = true,
             visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
@@ -1186,6 +1386,75 @@ fun IntegrationsScreen(
         }
       }
 
+      // 1b. Live Call Interception -> Transcription Service -> ChatGPT Intent Logic Flow
+      val pipelineStages = remember(chatGptConfig, isOpenAiSecretConfigured) {
+        CallInterceptionPipeline.buildStageDescriptors(context)
+      }
+      Card(
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("call_chatgpt_pipeline_card"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.deepBlue),
+        border = BorderStroke(1.dp, colors.turquoise.copy(alpha = 0.45f))
+      ) {
+        Column(
+          modifier = Modifier.padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          Text(
+            text = "Call -> Transcription -> ChatGPT Flow",
+            color = colors.textPrimary,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp
+          )
+          Text(
+            text = "Automated pipeline from incoming call detection to on-brand Kai responses.",
+            color = colors.cyan,
+            fontSize = 11.sp
+          )
+          pipelineStages.forEach { stage ->
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = colors.card,
+              border = BorderStroke(
+                1.dp,
+                if (stage.isActive) colors.seaGreen.copy(alpha = 0.45f) else colors.teal.copy(alpha = 0.35f)
+              ),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Column(modifier = Modifier.padding(10.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  Text(
+                    text = stage.title,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                  )
+                  Text(
+                    text = if (stage.isActive) "ACTIVE" else "FALLBACK",
+                    color = if (stage.isActive) colors.seaGreen else colors.goldenSun,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold
+                  )
+                }
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                  text = stage.detail,
+                  color = colors.textSecondary,
+                  fontSize = 11.sp,
+                  lineHeight = 15.sp
+                )
+              }
+            }
+          }
+        }
+      }
+
       // 2. Supabase PostgREST Client & Ocean Surfer Schema
       Card(
         modifier = Modifier
@@ -1275,11 +1544,13 @@ fun IntegrationsScreen(
             }
           }
 
+          val deduplicatedSupabaseUrlChange = rememberDeduplicatedOnValueChange(supabaseUrlInput) { supabaseUrlInput = it }
           OutlinedTextField(
             value = supabaseUrlInput,
-            onValueChange = { supabaseUrlInput = it },
+            onValueChange = deduplicatedSupabaseUrlChange,
             label = { Text("Supabase Project URL") },
-            modifier = Modifier.fillMaxWidth().testTag("supabase_url_input"),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth().deduplicateHardwareKeyEvents().testTag("supabase_url_input"),
             singleLine = true,
             trailingIcon = {
               Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1323,12 +1594,14 @@ fun IntegrationsScreen(
 
           Spacer(modifier = Modifier.height(8.dp))
 
+          val deduplicatedSupabaseKeyChange = rememberDeduplicatedOnValueChange(supabaseKeyInput) { supabaseKeyInput = it }
           OutlinedTextField(
             value = supabaseKeyInput,
-            onValueChange = { supabaseKeyInput = it },
+            onValueChange = deduplicatedSupabaseKeyChange,
             label = { Text("Supabase Publishable / Anon Key") },
             placeholder = { Text("sb_publishable_...", color = colors.textSecondary.copy(alpha = 0.6f)) },
-            modifier = Modifier.fillMaxWidth().testTag("supabase_anon_key_input"),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth().deduplicateHardwareKeyEvents().testTag("supabase_anon_key_input"),
             singleLine = true,
             visualTransformation = if (showSupabaseKey) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = {
@@ -1468,6 +1741,276 @@ fun IntegrationsScreen(
                   lineHeight = 14.sp
                 )
               }
+            }
+          }
+        }
+      }
+
+      // 2b. HubSpot CRM v3 Integration (Contacts + Linked Call Engagements)
+      Card(
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("hubspot_integration_card"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.deepBlue),
+        border = BorderStroke(1.dp, colors.sunsetOrange.copy(alpha = 0.55f))
+      ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Surface(
+              shape = CircleShape,
+              color = colors.sunsetOrange.copy(alpha = 0.2f),
+              modifier = Modifier.size(40.dp)
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Default.CloudSync,
+                  contentDescription = "HubSpot CRM",
+                  tint = colors.sunsetOrange,
+                  modifier = Modifier.size(22.dp)
+                )
+              }
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "HubSpot CRM Integration",
+                color = colors.textPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp
+              )
+              val hasEffectiveHubSpot = HubSpotConfig.resolveEffectiveToken(
+                hubSpotConfig.accessToken,
+                hubSpotConfig.isEnabled
+              ).isNotBlank()
+              Text(
+                text = when {
+                  !hubSpotConfig.isEnabled -> "HubSpot CRM sync paused"
+                  hubSpotConfig.accessToken.isNotBlank() -> "Custom Private App Token active • ${hubSpotSyncedIds.size} calls synced"
+                  isHubSpotSecretConfigured -> "AI Studio Secret active (HUBSPOT_ACCESS_TOKEN) • ${hubSpotSyncedIds.size} synced"
+                  hasEffectiveHubSpot -> "HubSpot CRM ready"
+                  else -> "Set HUBSPOT_ACCESS_TOKEN in AI Studio Secrets or paste below"
+                },
+                color = if (hasEffectiveHubSpot) colors.seaGreen else colors.sunsetOrange,
+                fontSize = 11.sp
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+
+          when (val hsState = hubSpotConnState) {
+            HubSpotConnectionState.Idle -> Unit
+            HubSpotConnectionState.Testing -> {
+              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+                CircularProgressIndicator(modifier = Modifier.size(14.dp), color = colors.sunsetOrange, strokeWidth = 2.dp)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Testing HubSpot CRM v3 connection...", color = colors.sunsetOrange, fontSize = 11.sp)
+              }
+            }
+            is HubSpotConnectionState.Connected -> {
+              Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = colors.seaGreen.copy(alpha = 0.16f),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+              ) {
+                Text(
+                  text = "✓ ${hsState.message} (${hsState.latencyMs}ms)",
+                  color = colors.seaGreen,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  modifier = Modifier.padding(8.dp)
+                )
+              }
+            }
+            is HubSpotConnectionState.Error -> {
+              Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = colors.coralAlert.copy(alpha = 0.14f),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+              ) {
+                Text(
+                  text = hsState.message,
+                  color = colors.goldenSun,
+                  fontSize = 11.sp,
+                  modifier = Modifier.padding(8.dp)
+                )
+              }
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("Enable HubSpot CRM Sync", color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              Text("Upsert contacts & log calls with typeId 194", color = colors.textSecondary, fontSize = 10.sp)
+            }
+            Switch(
+              checked = hubSpotConfig.isEnabled,
+              onCheckedChange = { enabled ->
+                viewModel.updateHubSpotConfig(
+                  accessToken = hubSpotTokenInput,
+                  isEnabled = enabled,
+                  autoSyncCalls = hubSpotConfig.autoSyncCalls
+                )
+              },
+              colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.abyss,
+                checkedTrackColor = colors.sunsetOrange
+              ),
+              modifier = Modifier.testTag("hubspot_enabled_switch")
+            )
+          }
+
+          Spacer(modifier = Modifier.height(6.dp))
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("Auto-Send Wave Check Leads", color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              Text("Automatically push new intakes to HubSpot", color = colors.textSecondary, fontSize = 10.sp)
+            }
+            Switch(
+              checked = hubSpotConfig.autoSyncCalls,
+              onCheckedChange = { autoSync ->
+                viewModel.updateHubSpotConfig(
+                  accessToken = hubSpotTokenInput,
+                  isEnabled = hubSpotConfig.isEnabled,
+                  autoSyncCalls = autoSync
+                )
+              },
+              colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.abyss,
+                checkedTrackColor = colors.seaGreen
+              ),
+              modifier = Modifier.testTag("hubspot_auto_sync_switch")
+            )
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+
+          val deduplicatedHubSpotTokenChange = rememberDeduplicatedOnValueChange(hubSpotTokenInput) { hubSpotTokenInput = it }
+          OutlinedTextField(
+            value = hubSpotTokenInput,
+            onValueChange = deduplicatedHubSpotTokenChange,
+            label = { Text("HubSpot Private App Token (Optional override)", fontSize = 11.sp) },
+            placeholder = { Text("pat-na1-...", color = colors.textSecondary.copy(alpha = 0.6f)) },
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+            singleLine = true,
+            visualTransformation = if (showHubSpotToken) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                  onClick = {
+                    val pasted = readClipboardText()
+                    if (pasted != null) {
+                      hubSpotTokenInput = pasted
+                      viewModel.showSnackbar("HubSpot token pasted from clipboard!")
+                    } else {
+                      viewModel.showSnackbar("Clipboard is empty.")
+                    }
+                  },
+                  modifier = Modifier.testTag("paste_hubspot_token_button")
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.ContentPaste,
+                    contentDescription = "Paste HubSpot token",
+                    tint = colors.turquoise
+                  )
+                }
+                if (hubSpotTokenInput.isNotEmpty()) {
+                  IconButton(
+                    onClick = {
+                      hubSpotTokenInput = ""
+                      viewModel.clearHubSpotToken()
+                    },
+                    modifier = Modifier.testTag("clear_hubspot_token_button")
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.Clear,
+                      contentDescription = "Clear HubSpot token",
+                      tint = colors.textSecondary
+                    )
+                  }
+                }
+                IconButton(onClick = { showHubSpotToken = !showHubSpotToken }) {
+                  Icon(
+                    imageVector = if (showHubSpotToken) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                    contentDescription = "Toggle HubSpot token visibility",
+                    tint = colors.cyan
+                  )
+                }
+              }
+            },
+            modifier = Modifier
+              .fillMaxWidth()
+              .deduplicateHardwareKeyEvents()
+              .testTag("hubspot_token_input"),
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = colors.sunsetOrange,
+              unfocusedBorderColor = colors.teal,
+              focusedTextColor = colors.textPrimary,
+              unfocusedTextColor = colors.textPrimary
+            )
+          )
+
+          Spacer(modifier = Modifier.height(10.dp))
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Button(
+              onClick = {
+                viewModel.updateHubSpotConfig(
+                  accessToken = hubSpotTokenInput,
+                  isEnabled = true,
+                  autoSyncCalls = hubSpotConfig.autoSyncCalls
+                )
+                viewModel.testHubSpotConnection()
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = colors.cardSecondary),
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("test_hubspot_button")
+            ) {
+              Icon(imageVector = Icons.Default.CloudDone, contentDescription = null, modifier = Modifier.size(15.dp), tint = colors.sunsetOrange)
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("Save & Test", color = colors.sunsetOrange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+
+            Button(
+              onClick = {
+                viewModel.updateHubSpotConfig(
+                  accessToken = hubSpotTokenInput,
+                  isEnabled = true,
+                  autoSyncCalls = hubSpotConfig.autoSyncCalls
+                )
+                viewModel.syncAllCallsToHubSpot()
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = colors.sunsetOrange),
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier
+                .weight(1f)
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("sync_all_hubspot_button")
+            ) {
+              Icon(imageVector = Icons.Default.CloudSync, contentDescription = null, tint = colors.abyss, modifier = Modifier.size(15.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("Sync All (${allCalls.size})", color = colors.abyss, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
           }
         }

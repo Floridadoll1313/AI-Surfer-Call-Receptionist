@@ -11,6 +11,8 @@ import com.example.MainActivity
 import com.example.OceanSurferApp
 import com.example.R
 import com.example.data.local.CallEntity
+import com.example.integrations.IntegrationPrefsStore
+import com.example.notifications.CallNotificationPolicy
 
 object CallEscalationManager {
 
@@ -20,9 +22,15 @@ object CallEscalationManager {
     context: Context,
     call: CallEntity,
     urgencyReason: String = "Call message left unreviewed past SLA threshold",
-    targetEmail: String = TARGET_CREW_EMAIL
+    targetEmail: String = TARGET_CREW_EMAIL,
+    isManualEscalation: Boolean = false
   ) {
     try {
+      val notifSettings = IntegrationPrefsStore.loadNotificationSettings(context)
+      if (!CallNotificationPolicy.shouldNotify(call, notifSettings, isManualEscalation = isManualEscalation)) {
+        return
+      }
+
       val intent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         putExtra("NAVIGATE_TO", "calls")
@@ -44,7 +52,7 @@ object CallEscalationManager {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
       )
 
-      val notification = NotificationCompat.Builder(context, OceanSurferApp.CHANNEL_CALL_ALERTS)
+      val builder = NotificationCompat.Builder(context, OceanSurferApp.CHANNEL_CALL_ALERTS)
         .setSmallIcon(android.R.drawable.ic_dialog_alert)
         .setContentTitle("🌊 AI Escalation Alert: ${call.callerName}")
         .setContentText("${call.urgency} • ${call.customerQuestion.take(65)}")
@@ -52,7 +60,7 @@ object CallEscalationManager {
           NotificationCompat.BigTextStyle()
             .bigText(
               "Caller: ${call.callerName} (${call.callerNumber})\n" +
-              "Topic: ${call.topic} | Urgency: ${call.urgency}\n" +
+              "Topic: ${call.topic} | Priority: ${call.urgency}\n" +
               "Question: ${call.customerQuestion}\n" +
               "AI Summary: ${call.summary.take(140)}\n\n" +
               "⚠️ Escalation Reason: $urgencyReason"
@@ -72,11 +80,15 @@ object CallEscalationManager {
           "Call Dashboard",
           pendingIntent
         )
-        .setVibrate(longArrayOf(0, 400, 200, 400, 200, 600))
-        .build()
+
+      if (notifSettings.vibrateEnabled) {
+        builder.setVibrate(longArrayOf(0, 400, 200, 400, 200, 600))
+      } else {
+        builder.setVibrate(longArrayOf(0L))
+      }
 
       val manager = NotificationManagerCompat.from(context)
-      manager.notify(call.id.toInt(), notification)
+      manager.notify(call.id.toInt(), builder.build())
     } catch (e: SecurityException) {
       // Notification permission may need to be requested in runtime on Android 13+
     } catch (e: Exception) {

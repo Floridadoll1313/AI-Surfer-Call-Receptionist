@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
@@ -68,18 +70,24 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardOptions
+import com.example.ui.input.deduplicateHardwareKeyEvents
+import com.example.ui.input.rememberDeduplicatedOnValueChange
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -92,6 +100,8 @@ import com.example.integrations.EscalationTriggerConfig
 import com.example.integrations.SupabaseCallFetcher
 import com.example.integrations.SupabaseClient
 import com.example.integrations.SupabaseConfig
+import com.example.recordings.AttachedCallRecording
+import com.example.tags.ContactTagsStore
 import com.example.telephony.CallEscalationManager
 import com.example.ui.theme.OceanTheme
 import java.text.SimpleDateFormat
@@ -152,6 +162,24 @@ fun SupabaseCallsDashboard(
   businessPhonesConfig: BusinessPhonesConfig = BusinessPhonesConfig(),
   selectedPhoneLineFilter: BusinessLineId? = null,
   onSelectPhoneLineFilter: ((BusinessLineId) -> Unit)? = null,
+  selectedPriorityFilter: CallPriorityFilter? = null,
+  onSelectPriorityFilter: ((CallPriorityFilter) -> Unit)? = null,
+  sortByPriority: Boolean? = null,
+  onToggleSortByPriority: (() -> Unit)? = null,
+  onUpdateCallPriority: ((Long, CallPriorityTag) -> Unit)? = null,
+  contactTagsByKey: Map<String, List<String>> = emptyMap(),
+  selectedContactTag: String? = null,
+  onSelectContactTag: ((String?) -> Unit)? = null,
+  onAddContactTag: ((CallEntity, String) -> Unit)? = null,
+  onRemoveContactTag: ((CallEntity, String) -> Unit)? = null,
+  attachedRecordings: Map<Long, AttachedCallRecording> = emptyMap(),
+  onAttachRecording: ((Long, String, String) -> Unit)? = null,
+  onClearRecording: ((Long) -> Unit)? = null,
+  hubSpotSyncedCallIds: Set<Long> = emptySet(),
+  sendingHubSpotCallIds: Set<Long> = emptySet(),
+  onSendToHubSpot: ((CallEntity) -> Unit)? = null,
+  onScheduleCallback: (CallEntity) -> Unit = {},
+  onExportMessage: (String) -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
@@ -162,6 +190,9 @@ fun SupabaseCallsDashboard(
   var localCustomStart by rememberSaveable { mutableStateOf<Long?>(null) }
   var localCustomEnd by rememberSaveable { mutableStateOf<Long?>(null) }
   var localPhoneLineFilter by rememberSaveable { mutableStateOf(BusinessLineId.ALL) }
+  var localPriorityFilter by rememberSaveable { mutableStateOf(CallPriorityFilter.ALL) }
+  var localSortByPriority by rememberSaveable { mutableStateOf(false) }
+  var localSelectedContactTag by rememberSaveable { mutableStateOf<String?>(null) }
   var inspectingCallForSupabaseJson by remember { mutableStateOf<CallEntity?>(null) }
   var showTriggerSettings by remember { mutableStateOf(false) }
 
@@ -170,6 +201,9 @@ fun SupabaseCallsDashboard(
   val activeCustomStart = if (onSelectCustomDateRange != null) customStartDateUtcMillis else localCustomStart
   val activeCustomEnd = if (onSelectCustomDateRange != null) customEndDateUtcMillis else localCustomEnd
   val activePhoneLineFilter = selectedPhoneLineFilter ?: localPhoneLineFilter
+  val activePriorityFilter = selectedPriorityFilter ?: localPriorityFilter
+  val activeSortByPriority = sortByPriority ?: localSortByPriority
+  val activeContactTag = if (onSelectContactTag != null) selectedContactTag else localSelectedContactTag
 
   val handleSearchChange: (String) -> Unit = { updated ->
     if (onSearchQueryChange != null) onSearchQueryChange(updated) else localSearchQuery = updated
@@ -187,6 +221,15 @@ fun SupabaseCallsDashboard(
   }
   val handlePhoneLineFilterChange: (BusinessLineId) -> Unit = { updated ->
     if (onSelectPhoneLineFilter != null) onSelectPhoneLineFilter(updated) else localPhoneLineFilter = updated
+  }
+  val handlePriorityFilterChange: (CallPriorityFilter) -> Unit = { updated ->
+    if (onSelectPriorityFilter != null) onSelectPriorityFilter(updated) else localPriorityFilter = updated
+  }
+  val handleToggleSortByPriority: () -> Unit = {
+    if (onToggleSortByPriority != null) onToggleSortByPriority() else localSortByPriority = !localSortByPriority
+  }
+  val handleContactTagFilterChange: (String?) -> Unit = { tag ->
+    if (onSelectContactTag != null) onSelectContactTag(tag) else localSelectedContactTag = tag
   }
 
   // Status filter counts
@@ -210,7 +253,7 @@ fun SupabaseCallsDashboard(
     }
   }
 
-  // Filtered by Status, Category, Date Range, Phone Line, and Search
+  // Filtered by Status, Category, Date Range, Phone Line, Priority Tag, Contact Tag, and Search
   val filteredCalls = remember(
     calls,
     selectedStatusFilter,
@@ -219,9 +262,14 @@ fun SupabaseCallsDashboard(
     activeDateFilter,
     activeCustomStart,
     activeCustomEnd,
-    activePhoneLineFilter
+    activePhoneLineFilter,
+    activePriorityFilter,
+    activeSortByPriority,
+    contactTagsByKey,
+    activeContactTag
   ) {
-    calls.filter { call ->
+    val baseFiltered = calls.filter { call ->
+      val callTags = ContactTagsStore.tagsForCall(contactTagsByKey, call)
       val matchesStatus = when (selectedStatusFilter) {
         CallStatusFilter.ALL -> true
         CallStatusFilter.PENDING -> call.status == "PENDING_REVIEW"
@@ -236,7 +284,7 @@ fun SupabaseCallsDashboard(
         else -> categorizeCall(call) == selectedCategory
       }
 
-      val matchesSearch = CallFilterMatcher.matchesSearch(call, activeSearchQuery)
+      val matchesSearch = CallFilterMatcher.matchesSearch(call, activeSearchQuery, callTags)
       val matchesDate = CallFilterMatcher.matchesDateFilter(
         timestampMillis = call.timestamp,
         filter = activeDateFilter,
@@ -244,9 +292,15 @@ fun SupabaseCallsDashboard(
         customEndUtcMillis = activeCustomEnd
       )
       val matchesLine = CallFilterMatcher.matchesPhoneLine(call, activePhoneLineFilter)
+      val matchesContactTag = CallFilterMatcher.matchesContactTag(callTags, activeContactTag)
 
-      matchesStatus && matchesCategory && matchesSearch && matchesDate && matchesLine
+      matchesStatus && matchesCategory && matchesSearch && matchesDate && matchesLine && matchesContactTag
     }
+    CallPriorityMatcher.applyPriorityFilterAndSort(
+      calls = baseFiltered,
+      filter = activePriorityFilter,
+      sortByPriority = activeSortByPriority
+    )
   }
 
   Column(modifier = modifier.fillMaxWidth()) {
@@ -458,12 +512,18 @@ fun SupabaseCallsDashboard(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+              val deduplicatedEmailDraftChange = rememberDeduplicatedOnValueChange(emailDraft) { emailDraft = it }
               OutlinedTextField(
                 value = emailDraft,
-                onValueChange = { emailDraft = it },
+                onValueChange = deduplicatedEmailDraftChange,
                 label = { Text("Alert Email", fontSize = 11.sp) },
                 singleLine = true,
-                modifier = Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(
+                  keyboardType = KeyboardType.Email,
+                  imeAction = ImeAction.Done,
+                  autoCorrectEnabled = false
+                ),
+                modifier = Modifier.weight(1f).deduplicateHardwareKeyEvents(),
                 colors = OutlinedTextFieldDefaults.colors(
                   focusedBorderColor = colors.turquoise,
                   unfocusedBorderColor = colors.teal.copy(alpha = 0.5f),
@@ -493,14 +553,21 @@ fun SupabaseCallsDashboard(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+              val deduplicatedWebhookDraftChange = rememberDeduplicatedOnValueChange(webhookDraft) { webhookDraft = it }
               OutlinedTextField(
                 value = webhookDraft,
-                onValueChange = { webhookDraft = it },
+                onValueChange = deduplicatedWebhookDraftChange,
                 label = { Text("Webhook / Slack URL", fontSize = 11.sp) },
                 placeholder = { Text("https://hooks.slack.com/...", fontSize = 11.sp) },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                  keyboardType = KeyboardType.Uri,
+                  imeAction = ImeAction.Done,
+                  autoCorrectEnabled = false
+                ),
                 modifier = Modifier
                   .weight(1f)
+                  .deduplicateHardwareKeyEvents()
                   .testTag("dashboard_escalation_webhook_input"),
                 colors = OutlinedTextFieldDefaults.colors(
                   focusedBorderColor = colors.turquoise,
@@ -707,6 +774,33 @@ fun SupabaseCallsDashboard(
       }
     }
 
+    CallPriorityFilterBar(
+      selectedPriority = activePriorityFilter,
+      sortByPriority = activeSortByPriority,
+      calls = calls,
+      onSelectPriority = handlePriorityFilterChange,
+      onToggleSortByPriority = handleToggleSortByPriority,
+      modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+    )
+
+    if (onAddContactTag != null || onSelectContactTag != null || contactTagsByKey.isNotEmpty()) {
+      ContactTagFilterBar(
+        selectedTag = activeContactTag,
+        tagsByKey = contactTagsByKey,
+        calls = calls,
+        onSelectTag = handleContactTagFilterChange,
+        chipTagPrefix = "staff_contact_tag_chip_",
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+      )
+    }
+
+    CallExportActionsCard(
+      calls = filteredCalls,
+      phonesConfig = businessPhonesConfig,
+      onExportMessage = onExportMessage,
+      modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+    )
+
     // Call Log Items List
     if (filteredCalls.isEmpty()) {
       Box(
@@ -730,15 +824,15 @@ fun SupabaseCallsDashboard(
             fontSize = 14.sp
           )
           Text(
-            text = if (activeSearchQuery.isNotEmpty() || activeDateFilter != CallDateFilter.ALL || activePhoneLineFilter != BusinessLineId.ALL || selectedStatusFilter != CallStatusFilter.ALL) {
-              "Try clearing or adjusting your search, date, status, or phone line filters."
+            text = if (activeSearchQuery.isNotEmpty() || activeDateFilter != CallDateFilter.ALL || activePhoneLineFilter != BusinessLineId.ALL || selectedStatusFilter != CallStatusFilter.ALL || activePriorityFilter != CallPriorityFilter.ALL || activeContactTag != null) {
+              "Try clearing or adjusting your search, date, contact tag, priority, status, or phone line filters."
             } else {
               "Real calls from Phone 1 & Phone 2 appear automatically, or tap 'Fetch' to sync from Supabase."
             },
             color = colors.textSecondary,
             fontSize = 12.sp
           )
-          if (activeSearchQuery.isNotEmpty() || activeDateFilter != CallDateFilter.ALL || activePhoneLineFilter != BusinessLineId.ALL || selectedStatusFilter != CallStatusFilter.ALL || selectedCategory != DashboardCategory.ALL) {
+          if (activeSearchQuery.isNotEmpty() || activeDateFilter != CallDateFilter.ALL || activePhoneLineFilter != BusinessLineId.ALL || selectedStatusFilter != CallStatusFilter.ALL || selectedCategory != DashboardCategory.ALL || activePriorityFilter != CallPriorityFilter.ALL || activeSortByPriority || activeContactTag != null) {
             Spacer(modifier = Modifier.height(10.dp))
             OutlinedButton(
               onClick = {
@@ -746,6 +840,9 @@ fun SupabaseCallsDashboard(
                 handleCustomRangeChange(null, null)
                 handleDateFilterChange(CallDateFilter.ALL)
                 handlePhoneLineFilterChange(BusinessLineId.ALL)
+                handlePriorityFilterChange(CallPriorityFilter.ALL)
+                handleContactTagFilterChange(null)
+                if (activeSortByPriority) handleToggleSortByPriority()
                 onSelectStatusFilter(CallStatusFilter.ALL)
                 selectedCategory = DashboardCategory.ALL
               },
@@ -766,13 +863,28 @@ fun SupabaseCallsDashboard(
         verticalArrangement = Arrangement.spacedBy(12.dp)
       ) {
         filteredCalls.forEach { call ->
+          val callTags = ContactTagsStore.tagsForCall(contactTagsByKey, call)
+          val attachedRec = attachedRecordings[call.id]
           StaffCallDetailCard(
             call = call,
             phonesConfig = businessPhonesConfig,
             targetAlertEmail = escalationTriggerConfig.targetEmail,
+            contactTags = callTags,
+            onAddContactTag = if (onAddContactTag != null) { tag -> onAddContactTag(call, tag) } else null,
+            onRemoveContactTag = if (onRemoveContactTag != null) { tag -> onRemoveContactTag(call, tag) } else null,
+            attachedRecording = attachedRec,
+            onAttachRecording = if (onAttachRecording != null) { uri, name -> onAttachRecording(call.id, uri, name) } else null,
+            onClearRecording = if (onClearRecording != null) { { onClearRecording(call.id) } } else null,
+            isHubSpotSynced = hubSpotSyncedCallIds.contains(call.id),
+            isSendingToHubSpot = sendingHubSpotCallIds.contains(call.id),
+            onSendToHubSpot = if (onSendToHubSpot != null) { { onSendToHubSpot(call) } } else null,
             onMarkReviewed = { onMarkReviewed(call.id) },
             onMarkPending = { onMarkPending(call.id) },
             onTriggerEscalation = { onTriggerEscalation(call) },
+            onScheduleCallback = { onScheduleCallback(call) },
+            onUpdatePriority = if (onUpdateCallPriority != null) { tag ->
+              onUpdateCallPriority(call.id, tag)
+            } else null,
             onViewSupabaseJson = { inspectingCallForSupabaseJson = call },
             onDelete = { onDeleteCall(call.id) }
           )
@@ -786,6 +898,7 @@ fun SupabaseCallsDashboard(
     val jsonPayload = remember(call) { SupabaseCallFetcher.formatCallAsSupabaseJson(call) }
     AlertDialog(
       onDismissRequest = { inspectingCallForSupabaseJson = null },
+      modifier = Modifier.deduplicateHardwareKeyEvents(),
       title = {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(imageVector = Icons.Default.DataObject, contentDescription = null, tint = colors.cyan)
@@ -889,9 +1002,20 @@ fun StaffCallDetailCard(
   call: CallEntity,
   phonesConfig: BusinessPhonesConfig = BusinessPhonesConfig(),
   targetAlertEmail: String = CallEscalationManager.TARGET_CREW_EMAIL,
+  contactTags: List<String> = emptyList(),
+  onAddContactTag: ((String) -> Unit)? = null,
+  onRemoveContactTag: ((String) -> Unit)? = null,
+  attachedRecording: AttachedCallRecording? = null,
+  onAttachRecording: ((String, String) -> Unit)? = null,
+  onClearRecording: (() -> Unit)? = null,
+  isHubSpotSynced: Boolean = false,
+  isSendingToHubSpot: Boolean = false,
+  onSendToHubSpot: (() -> Unit)? = null,
   onMarkReviewed: () -> Unit,
   onMarkPending: () -> Unit,
   onTriggerEscalation: () -> Unit,
+  onScheduleCallback: () -> Unit = {},
+  onUpdatePriority: ((CallPriorityTag) -> Unit)? = null,
   onViewSupabaseJson: () -> Unit,
   onDelete: () -> Unit
 ) {
@@ -968,7 +1092,11 @@ fun StaffCallDetailCard(
         }
 
         Column(horizontalAlignment = Alignment.End) {
-          UrgencyBadge(urgency = call.urgency)
+          InteractivePriorityTagBadge(
+            urgency = call.urgency,
+            onSelectPriority = onUpdatePriority,
+            tagTestId = "staff_priority_tag_badge_${call.id}"
+          )
           Spacer(modifier = Modifier.height(4.dp))
           CallLineBadge(receivingLine = call.receivingLine, phonesConfig = phonesConfig)
           Spacer(modifier = Modifier.height(4.dp))
@@ -1058,6 +1186,26 @@ fun StaffCallDetailCard(
         }
       }
 
+      if (contactTags.isNotEmpty() || onAddContactTag != null) {
+        Spacer(modifier = Modifier.height(8.dp))
+        ContactTagsRow(
+          call = call,
+          tags = contactTags,
+          onAddTag = onAddContactTag,
+          onRemoveTag = onRemoveContactTag,
+          tagPrefix = "staff_contact_tags_${call.id}"
+        )
+      }
+
+      Spacer(modifier = Modifier.height(8.dp))
+      CallRecordingPlayer(
+        call = call,
+        attachedRecording = attachedRecording,
+        onAttachRecording = onAttachRecording,
+        onClearRecording = onClearRecording,
+        tagPrefix = "staff_recording_player_${call.id}"
+      )
+
       // Expandable section for Full AI Response, Supabase Record, and Notes
       AnimatedVisibility(visible = isExpanded) {
         Column(modifier = Modifier.padding(top = 8.dp)) {
@@ -1138,22 +1286,26 @@ fun StaffCallDetailCard(
           Button(
             onClick = onMarkReviewed,
             colors = ButtonDefaults.buttonColors(containerColor = colors.seaGreen),
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.weight(1f)
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+              .weight(1f)
+              .defaultMinSize(minHeight = 48.dp)
           ) {
             Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
-            Spacer(modifier = Modifier.width(3.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text("Review", color = colors.abyss, fontSize = 11.sp, fontWeight = FontWeight.Bold)
           }
         } else {
           OutlinedButton(
             onClick = onMarkPending,
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(10.dp),
             border = BorderStroke(1.dp, colors.seaGreen),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+              .weight(1f)
+              .defaultMinSize(minHeight = 48.dp)
           ) {
             Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = colors.seaGreen, modifier = Modifier.size(14.dp))
-            Spacer(modifier = Modifier.width(3.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text("Reviewed", color = colors.seaGreen, fontSize = 11.sp)
           }
         }
@@ -1162,13 +1314,14 @@ fun StaffCallDetailCard(
         Button(
           onClick = onTriggerEscalation,
           colors = ButtonDefaults.buttonColors(containerColor = if (isEscalated) colors.coralAlert.copy(alpha = 0.85f) else colors.sunsetOrange),
-          shape = RoundedCornerShape(8.dp),
+          shape = RoundedCornerShape(10.dp),
           modifier = Modifier
             .weight(1f)
+            .defaultMinSize(minHeight = 48.dp)
             .testTag("escalate_call_button_${call.id}")
         ) {
           Icon(imageVector = Icons.Default.NotificationsActive, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-          Spacer(modifier = Modifier.width(3.dp))
+          Spacer(modifier = Modifier.width(4.dp))
           Text(if (isEscalated) "Re-Alert" else "Alert", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
 
@@ -1179,15 +1332,45 @@ fun StaffCallDetailCard(
             try { context.startActivity(intent) } catch (_: Exception) {}
           },
           colors = ButtonDefaults.buttonColors(containerColor = colors.teal),
-          shape = RoundedCornerShape(8.dp),
-          modifier = Modifier.weight(0.85f)
+          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier
+            .weight(0.9f)
+            .defaultMinSize(minHeight = 48.dp)
         ) {
           Icon(imageVector = Icons.Default.Call, contentDescription = null, modifier = Modifier.size(14.dp))
-          Spacer(modifier = Modifier.width(2.dp))
-          Text("Call", color = Color.White, fontSize = 11.sp)
+          Spacer(modifier = Modifier.width(4.dp))
+          Text("Call", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+      }
+
+      Spacer(modifier = Modifier.height(6.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        OutlinedButton(
+          onClick = onScheduleCallback,
+          border = BorderStroke(1.dp, colors.turquoise.copy(alpha = 0.55f)),
+          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier
+            .weight(1f)
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("staff_schedule_button_${call.id}")
+        ) {
+          Icon(
+            imageVector = Icons.Default.EventAvailable,
+            contentDescription = null,
+            tint = colors.turquoise,
+            modifier = Modifier.size(15.dp)
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text("Schedule Callback", color = colors.turquoise, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
 
-        // Email Lead or Crew
+        Spacer(modifier = Modifier.width(6.dp))
+
         IconButton(
           onClick = {
             val intent = CallEscalationManager.createEmailEscalationIntent(call, targetAlertEmail)
@@ -1195,30 +1378,61 @@ fun StaffCallDetailCard(
               context.startActivity(Intent.createChooser(intent, "Send Call Escalation Email"))
             } catch (_: Exception) {}
           },
-          modifier = Modifier.size(34.dp)
+          modifier = Modifier.minimumInteractiveComponentSize()
         ) {
-          Icon(imageVector = Icons.Default.Email, contentDescription = "Email Escalation Alert", tint = colors.cyan, modifier = Modifier.size(18.dp))
+          Icon(imageVector = Icons.Default.Email, contentDescription = "Email Escalation Alert", tint = colors.cyan)
         }
 
-        // Supabase JSON payload
         IconButton(
           onClick = onViewSupabaseJson,
-          modifier = Modifier.size(34.dp)
+          modifier = Modifier.minimumInteractiveComponentSize()
         ) {
-          Icon(imageVector = Icons.Default.Code, contentDescription = "Supabase JSON", tint = colors.cyan, modifier = Modifier.size(18.dp))
+          Icon(imageVector = Icons.Default.Code, contentDescription = "Supabase JSON", tint = colors.cyan)
         }
 
-        // Expand / Collapse details
         IconButton(
           onClick = { isExpanded = !isExpanded },
-          modifier = Modifier.size(34.dp)
+          modifier = Modifier.minimumInteractiveComponentSize()
         ) {
           Icon(
             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-            contentDescription = if (isExpanded) "Less" else "More",
-            tint = colors.textSecondary,
-            modifier = Modifier.size(18.dp)
+            contentDescription = if (isExpanded) "Collapse call details" else "Expand call details",
+            tint = colors.textSecondary
           )
+        }
+      }
+
+      if (onSendToHubSpot != null) {
+        Spacer(modifier = Modifier.height(6.dp))
+        OutlinedButton(
+          onClick = onSendToHubSpot,
+          enabled = !isSendingToHubSpot,
+          border = BorderStroke(
+            1.dp,
+            if (isHubSpotSynced) colors.seaGreen.copy(alpha = 0.7f) else colors.sunsetOrange.copy(alpha = 0.75f)
+          ),
+          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("staff_hubspot_button_${call.id}")
+        ) {
+          if (isSendingToHubSpot) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(15.dp),
+              color = colors.sunsetOrange,
+              strokeWidth = 2.dp
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Sending to HubSpot...", color = colors.sunsetOrange, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+          } else {
+            Text(
+              text = if (isHubSpotSynced) "HubSpot ✓" else "Send to HubSpot",
+              color = if (isHubSpotSynced) colors.seaGreen else colors.sunsetOrange,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold
+            )
+          }
         }
       }
     }
