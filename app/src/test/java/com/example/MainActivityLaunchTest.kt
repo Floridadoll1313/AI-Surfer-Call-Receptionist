@@ -133,8 +133,16 @@ class MainActivityLaunchTest {
     composeTestRule.onNodeWithTag("receptionist_test_submit").assertIsDisplayed()
     composeTestRule.onNodeWithTag("console_voice_mic_button").assertIsDisplayed()
 
-    // Setup remains available below the console.
+    // Phone setup stays reachable; protected speech settings still require unlock.
     composeTestRule.onNodeWithTag("two_phone_status_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("receptionist_settings_biometric_gate_card")
+      .performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("voice_setup_card").assertDoesNotExist()
+    composeTestRule.runOnUiThread {
+      ViewModelProvider(composeTestRule.activity)[OceanSurferViewModel::class.java]
+        .onBiometricUnlockSucceeded()
+    }
+    composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("voice_setup_card").performScrollTo().assertIsDisplayed()
   }
 
